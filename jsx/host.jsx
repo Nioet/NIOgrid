@@ -439,6 +439,36 @@ function ngSelRaster(cur) {
     }
 }
 
+/* Bildzwischenspeicher aufräumen: Bilder löschen, die älter als maxDays sind
+   und von keinem Raster in einem geöffneten Dokument benutzt werden. */
+function ngCleanCache(dirPath, maxDays) {
+    try {
+        var dir = new Folder(dirPath);
+        if (!dir.exists) return ngOk({ removed: 0, kept: 0 });
+        var used = {};
+        for (var d = 0; d < app.documents.length; d++) {
+            var gi = app.documents[d].groupItems;
+            for (var i = 0; i < gi.length; i++) {
+                if (gi[i].name.indexOf(NG_NAME) !== 0) continue;
+                var m = /"image"\s*:\s*"([^"]+)"/.exec(ngGetMeta(gi[i]) || '');
+                if (m) used[m[1].replace(/^.*\//, '')] = 1;
+            }
+        }
+        var limit = new Date().getTime() - maxDays * 86400000;
+        var files = dir.getFiles(), removed = 0, kept = 0;
+        for (var f = 0; f < files.length; f++) {
+            var file = files[f];
+            if (!(file instanceof File) || !/^ng[0-9a-z]+\.(png|jpg)$/i.test(file.name)) continue;
+            var name = decodeURI(file.name);
+            if (used[name] || !file.modified || file.modified.getTime() > limit) { kept++; continue; }
+            if (file.remove()) removed++; else kept++;
+        }
+        return ngOk({ removed: removed, kept: kept });
+    } catch (e) {
+        return ngErrLine(e);
+    }
+}
+
 /* Ältere NIOgrid-Raster an derselben Stelle ausblenden, solange Live läuft.
    Sie werden markiert und beim Verwerfen wieder eingeblendet. */
 var NG_HIDDEN_NOTE = 'niogrid-ausgeblendet-durch-live';

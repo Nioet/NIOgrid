@@ -960,6 +960,14 @@
     } catch (e) { return null; }
   }
 
+  // Zwischenspeicher aufräumen: unbenutzte Bilder, die länger als CACHE_DAYS nicht gebraucht wurden
+  var CACHE_DAYS = 180;
+  function cleanCache() {
+    evalJSX('ngCleanCache(' + JSON.stringify(cacheDir()) + ',' + CACHE_DAYS + ')').then(function (res) {
+      if (res && res.ok && res.data.removed) console.log('NIOgrid: ' + res.data.removed + ' alte Bilder aus dem Zwischenspeicher gelöscht');
+    });
+  }
+
   // Einstellungen eines Rasters übernehmen und sein Ausgangsbild laden
   function applyMeta(d) {
     var m;
@@ -990,6 +998,7 @@
       status('Einstellungen geladen. Das Ausgangsbild ist nicht mehr im Zwischenspeicher – bitte neu wählen.', 'error');
       return;
     }
+    window.cep.fs.writeFile(m.image, r.data, window.cep.encoding.Base64); // Änderungsdatum auffrischen, damit das Aufräumen es behält
     var mime = /\.png$/i.test(m.image) ? 'image/png' : 'image/jpeg';
     loadImageFromURL('data:' + mime + ';base64,' + r.data, {
       name: m.name || 'Raster', source: 'raster', bounds: m.bounds || null, cacheFile: m.image
@@ -1123,6 +1132,7 @@
       $('btnLiveDiscard').addEventListener('click', function () { stopLive(false); });
       // Farbmodus des Dokuments verfolgen
       refreshDocInfo().then(function () { refineColors(allColors()); });
+      setTimeout(cleanCache, 5000); // einmal pro Start, nicht beim Öffnen stören
       setInterval(pollSelection, 800); // ausgewähltes Raster erkennen und seine Einstellungen zeigen
       try { window.__adobe_cep__.addEventListener('documentAfterActivate', function () { refreshDocInfo(); }); } catch (e) { /* ältere CEP */ }
       window.addEventListener('focus', refreshDocInfo);

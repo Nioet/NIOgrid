@@ -107,6 +107,9 @@ ein NIOgrid-Raster an (oder das Bild darunter), zeigt das Panel sofort genau die
 Bild wieder an. Du kannst also zwischendurch andere Einstellungen ausprobieren, ohne etwas zu verlieren.
 Ist ein Raster ausgewählt, heißt der Knopf *Raster aktualisieren*: Er ersetzt genau dieses Raster mit den
 aktuellen Einstellungen. Die Ausgangsbilder liegen in `~/Library/Application Support/NIOgrid/Bilder`.
+Beim Start räumt das Panel diesen Ordner auf: Bilder, die 180 Tage nicht gebraucht wurden und zu keinem
+Raster in einem gerade geöffneten Dokument gehören, werden gelöscht. Klickst du ein Raster an, gilt sein Bild
+wieder als gebraucht. Fehlt ein Bild, bleiben die Einstellungen erhalten; nur das Bild muss neu gewählt werden.
 
 ### Bedienung des Panels
 

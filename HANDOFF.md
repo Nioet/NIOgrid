@@ -1,6 +1,6 @@
 # NIOgrid – Übergabe
 
-Stand: 11.12.2026, Panel-Version `?v=1.5.2` (Cache-Zähler in `index.html`).
+Stand: 11.12.2026, Panel-Version `?v=1.5.3` (Cache-Zähler in `index.html`).
 
 ## Worum es geht
 
@@ -21,6 +21,8 @@ Die Bedienung für den Nutzer steht in [ANLEITUNG.md](ANLEITUNG.md). Sie ist akt
 | `jsx/host.jsx` | ExtendScript in Illustrator (alle Funktionen heißen `ng…`, Antwort als JSON) |
 | `CSXS/manifest.xml` | Id `ch.niogrid.panel.main`, Standardgröße 320 × 620 |
 | `install.sh` | Kopiert nach `~/Library/Application Support/Adobe/CEP/extensions/NIOgrid`, setzt PlayerDebugMode |
+
+Git: lokales Repo (Branch `main`, kein Remote). `install.sh` kopiert `.git` nicht mit.
 
 Installieren und danach Illustrator neu starten:
 
@@ -49,6 +51,9 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
   Das Ausgangsbild liegt in `~/Library/Application Support/NIOgrid/Bilder`. Das Panel fragt alle 0,8 s die Auswahl
   ab (`ngSelRaster`) und lädt beim Anklicken eines Rasters (oder des Bildes darunter) dessen Einstellungen.
   Dann heißt der Knopf „Raster aktualisieren“ und ersetzt genau dieses Raster.
+- **Zwischenspeicher aufräumen**: 5 s nach dem Start ruft das Panel `ngCleanCache(ordner, 180)`. Gelöscht werden
+  `ng*.png/jpg`, die älter als 180 Tage sind und in keinem offenen Dokument per Tag benutzt werden. Beim Laden
+  eines Rasters schreibt `applyMeta` das Bild neu, damit sein Änderungsdatum frisch ist.
 - Panel: Bereiche einklappbar (auch die Vorschau, dann wird sie nicht gezeichnet), Eingaben verzögert
   (Tippen 0,6 s, Regler bei Stillstand), „Alles zurücksetzen“ mit Bestätigung, Werte immer im erlaubten Bereich.
 - Sprache: Deutsch (Deutschland), ß, Zahlen im Format `de-DE`.
@@ -92,6 +97,5 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
 - Im **echten Panel in Illustrator** noch nicht angesehen: neues Layout, Einklappen, Ziehen der Farbfelder,
   Erkennen der Auswahl (Einstellungen pro Raster). Diese Teile wurden nur im Browser bzw. in Testdokumenten geprüft.
 - Ältere Raster aus der Zeit vor dem 10.12. haben keine gespeicherten Einstellungen.
-- Der Bildzwischenspeicher wird nie aufgeräumt.
+- Aufräumen des Bildzwischenspeichers (1.5.3) ist nur per Syntaxprüfung getestet, noch nicht in Illustrator.
 - Alter Fehlerbericht „Hintergrund aus → keine Originalfarben“ ließ sich nicht nachstellen; der Nutzer hat nicht mehr darauf geantwortet.
-- Kein Git-Repository. Bei Bedarf anlegen (wie bei NIOnode).
