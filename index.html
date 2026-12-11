@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="de-DE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NIOgrid</title>
+  <link rel="stylesheet" href="css/style.css?v=1.5.2">
+</head>
+<body>
+  <div id="app">
+    <section class="collapsible" data-key="preview" id="secPreview">
+      <h2>Vorschau</h2>
+      <div id="previewWrap" class="drop">
+        <canvas id="preview"></canvas>
+        <div id="dropHint">Bild hierher ziehen<br>oder „Bild wählen…“</div>
+      </div>
+    </section>
+    <div id="info">Kein Bild geladen</div>
+    <div class="row buttons imgbar">
+      <label class="btn">Bild wählen…<input type="file" id="fileInput" accept="image/*" hidden></label>
+      <button id="btnFromSel" class="ai-only" title="Ein Bild in Illustrator auswählen (verknüpft oder eingebettet)">Aus Auswahl</button>
+    </div>
+
+    <div id="controls">
+    <section class="collapsible" data-key="form">
+      <h2>Form</h2>
+      <div class="shaperow">
+        <div id="shapeButtons" class="shapes"></div>
+        <button id="btnShapeFromSel" class="ai-only" title="Eine Form in Illustrator auswählen und als eigene Form übernehmen">+ Aus Auswahl</button>
+      </div>
+    </section>
+
+    <section class="collapsible" data-key="grid">
+      <h2>Raster</h2>
+      <div id="gridControls"></div>
+    </section>
+
+    <section class="collapsible" data-key="size">
+      <h2>Größe</h2>
+      <div id="sizeControls"></div>
+    </section>
+
+    <section class="collapsible collapsed" data-key="adjust">
+      <h2>Bild anpassen</h2>
+      <div id="adjustControls"></div>
+    </section>
+
+    <section class="collapsible" data-key="color">
+      <h2>Farbe</h2>
+      <div id="colorControls"></div>
+      <div id="singleColorRow" class="row">
+        <label>Farbe</label>
+        <div id="singleSlot" class="slotwrap"></div>
+      </div>
+      <div id="paletteBox">
+        <div id="palette" class="palette"></div>
+        <div class="row buttons">
+          <button id="btnAddColor" title="Neue Farbe zur Palette hinzufügen">+ Neu</button>
+          <button id="btnImportColors" class="ai-only" title="Ausgewählte Farbfelder aus dem Farbfelder-Bedienfeld übernehmen (sonst die aktuelle Flächenfarbe)">+ Aus Illustrator</button>
+          <button id="btnResetPalette" title="Standardfarben passend zum Dokument: CMYK oder RGB">Palette zurücksetzen</button>
+        </div>
+      </div>
+      <div class="row">
+        <label class="check" title="Eine Fläche hinter dem Raster. Sie verändert die Punkte nicht."><input type="checkbox" id="background"> Hintergrundfläche</label>
+        <div id="bgSlot" class="slotwrap"></div>
+      </div>
+      <div id="colorEditor" class="editor" hidden>
+        <div class="editor-head">
+          <span id="edSwatch" class="chip"></span>
+          <span id="edName" class="edname"></span>
+          <span id="edModel" class="edmodel"></span>
+        </div>
+        <div id="edSliders"></div>
+        <div class="row buttons">
+          <button id="btnEdFromAI" class="ai-only" title="Aktuelle Flächenfarbe bzw. das ausgewählte Farbfeld aus Illustrator übernehmen">Aus Illustrator übernehmen</button>
+          <button id="btnEdClose">Fertig</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="collapsible" data-key="output">
+      <h2>Ausgabe</h2>
+      <div id="outputControls"></div>
+      <div class="row ai-only">
+        <label class="check live"><input type="checkbox" id="liveToggle"> Live in Illustrator</label>
+        <button id="btnLiveDiscard" title="Live-Ergebnis aus dem Dokument entfernen">Verwerfen</button>
+      </div>
+      <div class="row buttons">
+        <button id="btnDraw" class="primary ai-only">In Illustrator zeichnen</button>
+        <button id="btnSvg">SVG speichern</button>
+        <button id="btnResetAll" title="Alle Einstellungen auf die Standardwerte setzen. Eigene Formen bleiben erhalten.">Alles zurücksetzen</button>
+      </div>
+    </section>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <script src="js/raster.js?v=1.5.2"></script>
+  <script src="js/main.js?v=1.5.2"></script>
+</body>
+</html>

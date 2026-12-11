@@ -1,0 +1,136 @@
+# NIOgrid – Illustrator-Panel
+
+Macht aus einem Bild ein Raster aus Vektorformen, angelehnt an das Eurovision-2025-Design aus Basel:
+Formen in einem strengen Raster, Größe nach Bildinhalt, Farben aus Cyan, Magenta, Gelb und Schwarz.
+
+## Installation (einmalig)
+
+Im Terminal:
+
+```bash
+zsh ~/Developer/NIOgrid-Plugin/install.sh
+```
+
+Danach Illustrator neu starten und **Fenster → Erweiterungen → NIOgrid** öffnen.
+
+Das Skript kopiert das Panel nach `~/Library/Application Support/Adobe/CEP/extensions/NIOgrid`
+und erlaubt Illustrator, nicht signierte Panels zu laden (`PlayerDebugMode`).
+Nach Änderungen am Panel das Skript einfach nochmals ausführen. Eine alte Version unter dem
+früheren Namen „Herzraster“ entfernt es dabei automatisch.
+
+## Bedienung
+
+1. **Bild laden**
+   - *Bild wählen…* oder Bild auf die Vorschau ziehen, **oder**
+   - etwas in Illustrator auswählen und *Aus Auswahl* klicken. Das geht mit verknüpften und
+     eingebetteten Bildern (auch PSD, TIFF, Bilder in Schnittmasken: dann zählt der sichtbare Ausschnitt),
+     aber auch mit **Verläufen**, Flächen und beliebiger Vektorgrafik, auch mehreren Objekten zusammen.
+     Das Raster wird genau über die Auswahl gelegt.
+   - Über *Bild wählen…* lesbar sind JPG, PNG, GIF, WebP und BMP. Transparente Bereiche bleiben leer.
+2. **Form**: Kreis (Standard), Quadrat, Raute oder Schweizerkreuz.
+   *Eigene Form aus Auswahl*: Eine eigene Form in Illustrator zeichnen, auswählen, Knopf klicken.
+   Jede übernommene Form bekommt einen eigenen Knopf. Zum Löschen mit der Maus über die Form fahren und **×** klicken.
+   Löcher (zusammengesetzte Pfade) werden übernommen, Text vorher in Pfade umwandeln.
+3. **Raster**
+   - *90° – quadratisch*: Zeilen und Spalten im rechten Winkel.
+   - *120° – Dreiecksraster*: Jede zweite Zeile ist um eine halbe Zelle versetzt und die Zeilen rücken
+     zusammen (Zeilenabstand = Spaltenabstand × √3/2). Jede Form hat sechs gleich weit entfernte Nachbarn.
+   - *Spalten*: Anzahl Formen pro Zeile. Die Zeilen ergeben sich aus dem Seitenverhältnis.
+4. **Größe**
+   - *Farbintensität*: Weiß wird klein, kräftige Farben und Schwarz groß. Passt am besten zur CMYK-Palette.
+   - *Dunkelheit / Helligkeit*: klassischer Raster nach Helligkeit.
+   - *Alle gleich groß*: nur die Farbe wechselt, wie bei Flaggen.
+   - *Min./Max.*: kleinste und größte Form in % der Zelle, bis 300 %. Über 100 % überlappen die Formen
+     (dichter, überlagerter Look wie bei den ESC-Plakaten).
+   - *Stufen*: 0 = stufenlos, sonst Anzahl fester Größen (bis 100). 3–5 wirken strenger, „schweizerischer“.
+   - *Schwelle*: Zellen mit weniger Ton bleiben leer.
+5. **Bild anpassen**: Helligkeit, Kontrast und Gamma, bevor gerastert wird.
+6. **Farbe**
+   - *Palette – nächste Farbe*: Jede Zelle bekommt die ähnlichste Palettenfarbe (Standard: CMYK).
+     *Weiße Bereiche leer lassen* lässt den Hintergrund frei.
+   - *Palette – nach Helligkeit*: dunkle Stellen bekommen die dunkelste Palettenfarbe usw.
+   - *Palette – zufällig*: Konfetti-Look. Mit *Zufallswert* eine andere Verteilung wählen.
+   - *Palette – Ebenen übereinander* (Look der ESC-Infotafeln): An jeder Rasterposition liegt pro
+     Palettenfarbe eine eigene Form, leicht versetzt übereinander. Jede Ebene ist so groß, wie stark ihre
+     Farbe an dieser Stelle im Bild vorkommt. In Übergängen sind so mehrere Farben gleichzeitig sichtbar.
+     - *Versatz X/Y*: wie weit die Farbebenen gegeneinander verschoben sind (in % der Zelle). Standard: kein Versatz.
+     - *Farbtrennung*: klein = jede Farbe nur dort, wo sie genau passt; groß = Farben überlagern sich länger.
+     - Die Reihenfolge der Palette ist die Stapelung: erste Farbe unten, letzte oben. Farbfelder lassen sich
+       mit der Maus an eine andere Stelle ziehen. Die Standardpaletten gehen von dunkel nach hell, so mischen
+       sich die Ebenen von weitem zur Bildfarbe. Wo das Bild weiß oder schwarz ist, werden alle Punkte klein.
+     - Tipp: Eine Farbe, die fast überall vorkommt (z. B. Blau), verschmilzt zu einer großen Fläche mit Löchern.
+       Wo das Bild hell ist, fehlen dort die Punkte und die Hintergrundfläche scheint durch. Soll Blau der
+       Grund sein, Blau aus der Palette nehmen und als Hintergrundfläche wählen.
+   - *Originalfarben*: jede Form in der Farbe des Bildes.
+   - *Eine Farbe*: alles einfarbig.
+   - **Farben ändern**: Farbfeld anklicken. Darunter öffnen sich Regler wie im Farbe-Bedienfeld von Illustrator:
+     C/M/Y/K (0–100 %) in CMYK-Dokumenten, R/G/B (0–255) in RGB-Dokumenten. Das Panel richtet sich
+     automatisch nach dem aktiven Dokument. Volltonfarben bekommen einen Tonwert-Regler.
+     *Aus Illustrator übernehmen* setzt die aktuelle Flächenfarbe bzw. das ausgewählte Farbfeld ein.
+   - *+ Neu*: neue Farbe. *+ Aus Illustrator*: alle im Farbfelder-Bedienfeld ausgewählten Farbfelder
+     (sonst die aktuelle Flächenfarbe aus dem Farbe-Bedienfeld) in die Palette übernehmen.
+     CMYK-Werte und Volltonfarben (Pantone usw.) bleiben dabei exakt erhalten.
+   - Über ein Farbfeld fahren und × klicken zum Entfernen.
+   - *Hintergrundfläche*: ein Rechteck zuunterst hinter dem Raster (in Illustrator „Hintergrund“ in der
+     Gruppe). Es ist nur eine Fläche und verändert weder Größe noch Farbe der Punkte.
+7. **Ausgabe**
+   - *Platzierung*: über dem Bild, über der aktuellen Auswahl oder in die Zeichenfläche eingepasst.
+   - *Nach Farben gruppieren* (an): eine Untergruppe pro Farbe, leicht auszuwählen und umzufärben.
+     Aus: Die Formen liegen in Rasterreihenfolge übereinander. Wichtig bei überlappenden Formen, damit
+     Illustrator genau so aussieht wie die Vorschau.
+   - *Überlappende Punkte zu einer Fläche verschmelzen*: Pro Farbe entsteht **ein einziger zusammengesetzter
+     Pfad** statt vieler Punkte, keine Gruppe. Das sieht man schon in der Vorschau und live.
+     Bei Kreisen bleibt jeder Punkt ein exakter Kreis; wo Punkte überlappen, besteht die Kontur aus
+     ihren echten Kreisbögen (wie Pathfinder „Vereinen“). Auch Lücken zwischen den Punkten behalten ihre
+     exakte Form aus Kreisbögen.
+     In die fertige Fläche lässt sich später ein Bild einsetzen (Bild darüber legen, beides auswählen,
+     *Objekt → Schnittmaske → Erstellen*, oder *Innen zeichnen*).
+     Bei eigenen Formen, Quadrat usw. wird stattdessen beim Zeichnen bzw. Behalten mit Pathfinder vereint.
+     Bei *Originalfarben* nicht verfügbar (zu viele Farben).
+   - *Live in Illustrator*: Jede Änderung im Panel wird nach einem kurzen Moment direkt im Dokument
+     nachgezeichnet. Die Live-Gruppe heißt „NIOgrid (Live)“ und wird jedes Mal ersetzt.
+     *Live-Ergebnis behalten* oder Haken entfernen: Die Gruppe bleibt als „NIOgrid“ stehen.
+     *Verwerfen*: Die Live-Gruppe wird gelöscht.
+     Liegt an derselben Stelle schon ein älteres Raster „NIOgrid“, wird es während Live ausgeblendet,
+     damit sich nichts überlagert. Beim *Verwerfen* erscheint es wieder; beim *Behalten* bleibt es
+     ausgeblendet (im Ebenen-Bedienfeld wieder einblendbar oder löschbar).
+   - *In Illustrator zeichnen*: Ergebnis ist eine Gruppe „NIOgrid“. Palettenfarben sind exakt
+     (CMYK-Werte bzw. Volltonfarben).
+   - *SVG speichern*: als Datei, z. B. für andere Programme.
+   - *Alles zurücksetzen*: setzt alle Einstellungen auf die Standardwerte (zweimal klicken zum Bestätigen).
+     Das geladene Bild und deine eigenen Formen bleiben erhalten.
+
+### Einstellungen pro Raster
+
+Jedes gezeichnete Raster merkt sich seine Einstellungen und sein Ausgangsbild. Klickst du in Illustrator
+ein NIOgrid-Raster an (oder das Bild darunter), zeigt das Panel sofort genau diese Einstellungen und das
+Bild wieder an. Du kannst also zwischendurch andere Einstellungen ausprobieren, ohne etwas zu verlieren.
+Ist ein Raster ausgewählt, heißt der Knopf *Raster aktualisieren*: Er ersetzt genau dieses Raster mit den
+aktuellen Einstellungen. Die Ausgangsbilder liegen in `~/Library/Application Support/NIOgrid/Bilder`.
+
+### Bedienung des Panels
+
+- Jeder Bereich lässt sich über seine Kopfzeile ein- und ausklappen, auch die *Vorschau*. Eingeklappt
+  wird die Vorschau nicht gezeichnet, das spart Zeit. Der Zustand bleibt gespeichert.
+- In einem breiten Panel stehen die Bereiche in zwei Spalten.
+- Beim Tippen in ein Zahlenfeld wird erst nach einer kurzen Pause gerechnet, beim Ziehen am Regler erst,
+  wenn er kurz stillsteht.
+
+Gezeichnet wird über einen schnellen Import: rund 17 000 Formen dauern etwa 2,5 s gruppiert und
+etwa 9 s ungruppiert (vorher rund 85 s). Verschmolzene Flächen aus 120 000 Punkten dauern etwa 9 s.
+
+## Ohne Illustrator
+
+`index.html` funktioniert auch im Browser. Dann gibt es nur *SVG speichern*.
+Das SVG lässt sich danach in Illustrator öffnen.
+
+## Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `CSXS/manifest.xml` | Panel-Beschreibung für Illustrator |
+| `index.html`, `css/style.css` | Oberfläche |
+| `js/raster.js` | Raster-Algorithmus (Bild → Zellen → Formen, SVG) |
+| `js/main.js` | Panel-Logik, Vorschau |
+| `jsx/host.jsx` | Illustrator-Seite: zeichnet die Formen im Dokument |
+| `install.sh` | Installation |
