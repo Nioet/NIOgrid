@@ -33,7 +33,9 @@ früheren Namen „Herzraster“ entfernt es dabei automatisch.
      *Strukturen* = wie viele Linien ungefähr über die Breite gehen. *Dichte* = mehr oder weniger Fläche.
      *Bildeinfluss* = wie stark das Bild die Breite der Formen steuert (0 % = gleichmäßiges Muster ohne Bild).
      *Variante* = anderes Muster mit denselben Einstellungen. *Darstellung*: *Flächen* (ein zusammengesetzter Pfad)
-     oder *Konturlinien* (nur die Umrisse als Linie, Stärke unter *Linienstärke*).
+     oder *Konturlinien* (nur die Umrisse als Linie, Stärke unter *Linienstärke*)
+     oder *Linien, gleiche Stärke* (die Mittellinie jeder Form als Linie mit runden Enden; alle Linien
+     gleich dick, Stärke unter *Linienstärke*. Für Flächen in Illustrator: Objekt → Pfad → Konturlinie).
    - *Linienraster*: parallele Linien, deren Stärke dem Bild folgt. *Linien* = Anzahl über die Breite,
      *Winkel* = 90° senkrecht, 0° waagerecht, 45° schräg. *Min./Max. %* gelten hier für die Linienstärke
      im Verhältnis zum Linienabstand. Wo das Bild unter der *Schwelle* liegt, wird die Linie unterbrochen und läuft spitz aus.

@@ -61,7 +61,7 @@
     orgScale: 30,          // organisch: Strukturen über die Breite
     orgDensity: 0,         // organisch: -100 (wenig Fläche) .. 100 (viel Fläche)
     orgInfluence: 70,      // organisch: wie stark das Bild die Breite der Formen steuert, %
-    orgStyle: 'fill',      // fill = Flächen, outline = Konturlinien
+    orgStyle: 'fill',      // fill = Flächen, outline = Konturlinien, lines = Mittellinien gleicher Stärke
     orgSeed: 1,            // organisch: Variante
     strokeWidth: 1,        // Konturlinien: Stärke in pt (bezogen auf die Ausgabebreite)
     lineCount: 60,         // Linien: Anzahl über die Breite
@@ -759,6 +759,108 @@
     return d + (closed ? 'Z' : '');
   }
 
+  /* Ausdünnen (Zhang-Suen): Maske wird auf 1 Pixel breite Mittellinien reduziert */
+  function thin(m, nx, ny) {
+    var del = [], changed = true, pass, i, j, k;
+    function at(i, j) { return i < 0 || j < 0 || i >= nx || j >= ny ? 0 : m[j * nx + i]; }
+    while (changed) {
+      changed = false;
+      for (pass = 0; pass < 2; pass++) {
+        del.length = 0;
+        for (j = 0; j < ny; j++) {
+          for (i = 0; i < nx; i++) {
+            k = j * nx + i;
+            if (!m[k]) continue;
+            var p2 = at(i, j - 1), p3 = at(i + 1, j - 1), p4 = at(i + 1, j), p5 = at(i + 1, j + 1),
+              p6 = at(i, j + 1), p7 = at(i - 1, j + 1), p8 = at(i - 1, j), p9 = at(i - 1, j - 1);
+            var b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+            if (b < 2 || b > 6) continue;
+            var a = (!p2 && p3) + (!p3 && p4) + (!p4 && p5) + (!p5 && p6) + (!p6 && p7) + (!p7 && p8) + (!p8 && p9) + (!p9 && p2);
+            if (a !== 1) continue;
+            if (pass === 0 ? (p2 && p4 && p6) || (p4 && p6 && p8) : (p2 && p4 && p8) || (p2 && p6 && p8)) continue;
+            del.push(k);
+          }
+        }
+        for (k = 0; k < del.length; k++) m[del[k]] = 0;
+        if (del.length) changed = true;
+      }
+    }
+    return m;
+  }
+
+  /* Mittellinien einer Maske als Linienzüge (Feldkoordinaten). Kurze Seitenäste unter minLen fallen weg. */
+  function skeletonLines(mask, nx, ny, minLen) {
+    var m = thin(mask, nx, ny), N = nx * ny;
+    // Nachbarn: waagrecht/senkrecht immer, diagonal nur ohne gemeinsamen geraden Nachbarn (keine Scheinkreuzungen)
+    function nb(k) {
+      var i = k % nx, j = (k - i) / nx, out = [];
+      var n = j > 0 && m[k - nx], s = j < ny - 1 && m[k + nx], w = i > 0 && m[k - 1], e = i < nx - 1 && m[k + 1];
+      if (n) out.push(k - nx); if (s) out.push(k + nx); if (w) out.push(k - 1); if (e) out.push(k + 1);
+      if (j > 0 && i > 0 && m[k - nx - 1] && !n && !w) out.push(k - nx - 1);
+      if (j > 0 && i < nx - 1 && m[k - nx + 1] && !n && !e) out.push(k - nx + 1);
+      if (j < ny - 1 && i > 0 && m[k + nx - 1] && !s && !w) out.push(k + nx - 1);
+      if (j < ny - 1 && i < nx - 1 && m[k + nx + 1] && !s && !e) out.push(k + nx + 1);
+      return out;
+    }
+    var deg = new Uint8Array(N), k, list = [];
+    for (k = 0; k < N; k++) if (m[k]) { deg[k] = nb(k).length; list.push(k); }
+    var seen = new Set(), paths = [];
+    function ek(a, b) { return a < b ? a * N + b : b * N + a; }
+    function walk(start, next) {
+      var path = [start], prev = start, cur = next;
+      seen.add(ek(start, next));
+      while (deg[cur] === 2 && cur !== start) {
+        path.push(cur);
+        var ns = nb(cur), nx2 = -1;
+        for (var q = 0; q < ns.length; q++) if (ns[q] !== prev && !seen.has(ek(cur, ns[q]))) { nx2 = ns[q]; break; }
+        if (nx2 < 0) break;
+        seen.add(ek(cur, nx2)); prev = cur; cur = nx2;
+      }
+      path.push(cur);
+      return path;
+    }
+    list.forEach(function (k) {
+      if (deg[k] === 2) return;
+      if (deg[k] === 0) { paths.push({ px: [k], closed: false }); return; }
+      nb(k).forEach(function (n) {
+        if (seen.has(ek(k, n))) return;
+        var px = walk(k, n);
+        // Seitenast: ein Ende frei, das andere an einer Verzweigung, und kurz
+        var a = deg[px[0]], b = deg[px[px.length - 1]];
+        if (((a === 1 && b >= 3) || (b === 1 && a >= 3)) && px.length < minLen) return;
+        paths.push({ px: px, closed: false });
+      });
+    });
+    list.forEach(function (k) { // geschlossene Ringe ohne Verzweigung
+      if (deg[k] !== 2) return;
+      nb(k).forEach(function (n) {
+        if (seen.has(ek(k, n))) return;
+        var px = walk(k, n);
+        if (px[px.length - 1] === k) px.pop();
+        paths.push({ px: px, closed: true });
+      });
+    });
+    return paths.map(function (pa) {
+      return { pts: pa.px.map(function (k) { var i = k % nx; return [i, (k - i) / nx]; }), closed: pa.closed };
+    });
+  }
+
+  /* Linienzug glätten (gleitender Mittelwert), Enden bleiben fest */
+  function relax(pts, closed, passes) {
+    var n = pts.length;
+    if (n < 3) return pts;
+    for (var it = 0; it < passes; it++) {
+      var o = pts.slice();
+      for (var i = 0; i < n; i++) {
+        if (!closed && (i === 0 || i === n - 1)) continue;
+        var a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+        o[i] = [(a[0] + 2 * pts[i][0] + b[0]) / 4, (a[1] + 2 * pts[i][1] + b[1]) / 4];
+      }
+      pts = o;
+    }
+    return pts;
+  }
+
   function patternColor(p) { return normColor(p.singleColor || DEFAULTS.singleColor); }
   function pathGrid(img, p, W, H, extra) {
     var c = patternColor(p);
@@ -781,9 +883,9 @@
     var tone = toneMap(img, p, nx, ny), level = makeLevel(p);
     var dens = Math.max(-100, Math.min(100, p.orgDensity || 0)) / 100;
     var infl = clamp01((p.orgInfluence === undefined ? 70 : p.orgInfluence) / 100);
-    var outline = p.orgStyle === 'outline';
+    var outline = p.orgStyle === 'outline', center = p.orgStyle === 'lines';
     // Flächen: Rand mit „außen“ auffüllen, damit alle Konturen geschlossen sind
-    var pad = outline ? 0 : 1, mx = nx + 2 * pad, my = ny + 2 * pad, v = new Float32Array(mx * my);
+    var pad = outline || center ? 0 : 1, mx = nx + 2 * pad, my = ny + 2 * pad, v = new Float32Array(mx * my);
     v.fill(-1);
     for (var j = 0; j < ny; j++) {
       for (var i = 0; i < nx; i++) {
@@ -801,6 +903,21 @@
       }
     }
     var dx = W / (nx - 1), dy = H / (ny - 1);
+    if (center) { // Mittellinien: alle gleich stark, runde Enden
+      var mask = new Uint8Array(nx * ny);
+      for (var q = 0; q < mask.length; q++) mask[q] = v[q] > 0 ? 1 : 0;
+      var sk = skeletonLines(mask, nx, ny, ORG_PERIOD * 0.4), cd = '';
+      sk.forEach(function (ln) {
+        var pts = relax(ln.pts, ln.closed, 8).map(function (q) { return [q[0] * dx, q[1] * dy]; });
+        if (pts.length === 1) { cd += 'M' + f2(pts[0][0]) + ' ' + f2(pts[0][1]) + 'l0.01 0'; return; }
+        pts = ln.closed ? simplifyClosed(pts, Math.min(dx, dy) * 0.25) : simplify(pts, Math.min(dx, dy) * 0.25);
+        cd += smoothPath(pts, ln.closed);
+      });
+      return pathGrid(img, p, W, H, {
+        cols: nx, rows: ny, shapes: sk.length, stroke: Math.max(0.05, +p.strokeWidth || 1), center: true,
+        paths: cd ? [{ ci: 0, d: cd, rule: 'nonzero' }] : []
+      });
+    }
     var lines = contours(v, mx, my, dx, dy), tol = Math.min(dx, dy) * 0.12, d = '';
     lines.forEach(function (ln) {
       var pts = ln.pts;

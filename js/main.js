@@ -500,9 +500,10 @@
     slider(pc, 'orgSeed', 'Variante', 1, 999, 1, { id: 'rowOrgSeed' });
     select(pc, 'orgStyle', 'Darstellung', [
       ['fill', 'Flächen'],
-      ['outline', 'Konturlinien']
+      ['outline', 'Konturlinien'],
+      ['lines', 'Linien, gleiche Stärke']
     ], { id: 'rowOrgStyle' });
-    slider(pc, 'strokeWidth', 'Linienstärke pt', 0.1, 10, 0.1, { id: 'rowStroke' });
+    slider(pc, 'strokeWidth', 'Linienstärke pt', 0.1, 20, 0.1, { id: 'rowStroke', numMax: 200 });
     slider(pc, 'lineCount', 'Linien', 4, 300, 1, { id: 'rowLineCount', numMax: 600 });
     slider(pc, 'lineAngle', 'Winkel °', 0, 180, 1, { id: 'rowLineAngle' });
 
@@ -686,7 +687,7 @@
   function updateVisibility() {
     var pat = params.pattern || 'dots', dots = pat === 'dots', org = pat === 'organic', lin = pat === 'lines';
     ['rowOrgScale', 'rowOrgDensity', 'rowOrgInfl', 'rowOrgSeed', 'rowOrgStyle'].forEach(function (id) { show(id, org); });
-    show('rowStroke', org && params.orgStyle === 'outline');
+    show('rowStroke', org && (params.orgStyle === 'outline' || params.orgStyle === 'lines'));
     show('rowLineCount', lin); show('rowLineAngle', lin);
     show('secForm', dots); show('secGrid', dots);
     var cm = dots ? params.colorMode : 'single'; // organisch und Linien: eine Farbe
@@ -813,7 +814,7 @@
     var ms = Math.round(performance.now() - t0);
     if (grid.kind === 'paths') {
       $('info').textContent = (p.pattern === 'lines' ? fmt(grid.rows) + ' Linien · ' + fmt(grid.shapes) + ' Abschnitte'
-        : fmt(grid.shapes) + (grid.stroke > 0 ? ' Konturen' : ' Formen')) + ' · ' + ms + ' ms';
+        : fmt(grid.shapes) + (grid.center ? ' Linien' : grid.stroke > 0 ? ' Konturen' : ' Formen')) + ' · ' + ms + ' ms';
       return;
     }
     $('info').textContent = grid.cols + ' × ' + grid.rows + ' Zellen · ' + fmt(grid.cells.length) + ' Formen' +

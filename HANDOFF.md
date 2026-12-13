@@ -39,6 +39,9 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
   - Organisch: Turing-Feld (Aktivator/Inhibitor mit Box-Blur r=2/5, 200 Schritte, `tanh`), zwischengespeichert pro Größe/Variante.
     Der Bildton verschiebt die Schwelle (`orgInfluence`), Konturen per Marching Squares, Douglas-Peucker, Catmull-Rom.
     Konturlinien: `grid.stroke` > 0, Illustrator setzt Linienfarbe und -stärke per `ngStrokeAll` (skaliert auf die Zielbreite).
+    Linien gleicher Stärke (`orgStyle: 'lines'`): Maske v > 0 wird per Zhang-Suen ausgedünnt (`thin`), als Graph verfolgt
+    (`skeletonLines`, Seitenäste < 0,4 Periode fallen weg), geglättet (`relax`) und als Kontur mit runden Enden gezeichnet (`grid.center`).
+    In Illustrator am 13.12. geprüft (Testdokument): alle Linien Kontur, runde Enden, Stärke skaliert.
   - Linien: parallele Linien im Winkel `lineAngle`, Breite aus Ton mit Min./Max./Schwelle/Stufen, spitze Enden an Unterbrechungen.
   - Getestet in Node und im Browser (Playwright), **noch nicht in Illustrator**.
 - Formen: Kreis, Quadrat, Raute, Schweizerkreuz, eigene Formen aus der Auswahl (löschbar).
