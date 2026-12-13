@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NIOgrid</title>
-  <link rel="stylesheet" href="css/style.css?v=1.5.3">
+  <link rel="stylesheet" href="css/style.css?v=1.6.0">
 </head>
 <body>
   <div id="app">
@@ -22,7 +22,12 @@
     </div>
 
     <div id="controls">
-    <section class="collapsible" data-key="form">
+    <section class="collapsible" data-key="pattern">
+      <h2>Muster</h2>
+      <div id="patternControls"></div>
+    </section>
+
+    <section class="collapsible" data-key="form" id="secForm">
       <h2>Form</h2>
       <div class="shaperow">
         <div id="shapeButtons" class="shapes"></div>
@@ -30,7 +35,7 @@
       </div>
     </section>
 
-    <section class="collapsible" data-key="grid">
+    <section class="collapsible" data-key="grid" id="secGrid">
       <h2>Raster</h2>
       <div id="gridControls"></div>
     </section>
@@ -95,7 +100,7 @@
     <div id="status"></div>
   </div>
 
-  <script src="js/raster.js?v=1.5.3"></script>
-  <script src="js/main.js?v=1.5.3"></script>
+  <script src="js/raster.js?v=1.6.0"></script>
+  <script src="js/main.js?v=1.6.0"></script>
 </body>
 </html>

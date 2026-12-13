@@ -27,16 +27,28 @@ früheren Namen „Herzraster“ entfernt es dabei automatisch.
      aber auch mit **Verläufen**, Flächen und beliebiger Vektorgrafik, auch mehreren Objekten zusammen.
      Das Raster wird genau über die Auswahl gelegt.
    - Über *Bild wählen…* lesbar sind JPG, PNG, GIF, WebP und BMP. Transparente Bereiche bleiben leer.
-2. **Form**: Kreis (Standard), Quadrat, Raute oder Schweizerkreuz.
+2. **Muster** (ganz oben im Panel)
+   - *Punktraster*: das bisherige Raster aus Formen (alle folgenden Abschnitte).
+   - *Organisch (Labyrinth)*: verschlungene, organische Linien wie bei Turing- bzw. Reaction-Diffusion-Mustern.
+     *Strukturen* = wie viele Linien ungefähr über die Breite gehen. *Dichte* = mehr oder weniger Fläche.
+     *Bildeinfluss* = wie stark das Bild die Breite der Formen steuert (0 % = gleichmäßiges Muster ohne Bild).
+     *Variante* = anderes Muster mit denselben Einstellungen. *Darstellung*: *Flächen* (ein zusammengesetzter Pfad)
+     oder *Konturlinien* (nur die Umrisse als Linie, Stärke unter *Linienstärke*).
+   - *Linienraster*: parallele Linien, deren Stärke dem Bild folgt. *Linien* = Anzahl über die Breite,
+     *Winkel* = 90° senkrecht, 0° waagerecht, 45° schräg. *Min./Max. %* gelten hier für die Linienstärke
+     im Verhältnis zum Linienabstand. Wo das Bild unter der *Schwelle* liegt, wird die Linie unterbrochen und läuft spitz aus.
+   - Organisch und Linien verwenden eine Farbe (*Farbe* im Abschnitt Farbe) und die Einstellungen
+     *Größe nach*, *Schwelle* und *Stufen* aus dem Abschnitt Größe. Form und Raster sind dabei ausgeblendet.
+3. **Form**: Kreis (Standard), Quadrat, Raute oder Schweizerkreuz.
    *Eigene Form aus Auswahl*: Eine eigene Form in Illustrator zeichnen, auswählen, Knopf klicken.
    Jede übernommene Form bekommt einen eigenen Knopf. Zum Löschen mit der Maus über die Form fahren und **×** klicken.
    Löcher (zusammengesetzte Pfade) werden übernommen, Text vorher in Pfade umwandeln.
-3. **Raster**
+4. **Raster**
    - *90° – quadratisch*: Zeilen und Spalten im rechten Winkel.
    - *120° – Dreiecksraster*: Jede zweite Zeile ist um eine halbe Zelle versetzt und die Zeilen rücken
      zusammen (Zeilenabstand = Spaltenabstand × √3/2). Jede Form hat sechs gleich weit entfernte Nachbarn.
    - *Spalten*: Anzahl Formen pro Zeile. Die Zeilen ergeben sich aus dem Seitenverhältnis.
-4. **Größe**
+5. **Größe**
    - *Farbintensität*: Weiß wird klein, kräftige Farben und Schwarz groß. Passt am besten zur CMYK-Palette.
    - *Dunkelheit / Helligkeit*: klassischer Raster nach Helligkeit.
    - *Alle gleich groß*: nur die Farbe wechselt, wie bei Flaggen.
@@ -44,8 +56,8 @@ früheren Namen „Herzraster“ entfernt es dabei automatisch.
      (dichter, überlagerter Look wie bei den ESC-Plakaten).
    - *Stufen*: 0 = stufenlos, sonst Anzahl fester Größen (bis 100). 3–5 wirken strenger, „schweizerischer“.
    - *Schwelle*: Zellen mit weniger Ton bleiben leer.
-5. **Bild anpassen**: Helligkeit, Kontrast und Gamma, bevor gerastert wird.
-6. **Farbe**
+6. **Bild anpassen**: Helligkeit, Kontrast und Gamma, bevor gerastert wird.
+7. **Farbe**
    - *Palette – nächste Farbe*: Jede Zelle bekommt die ähnlichste Palettenfarbe (Standard: CMYK).
      *Weiße Bereiche leer lassen* lässt den Hintergrund frei.
    - *Palette – nach Helligkeit*: dunkle Stellen bekommen die dunkelste Palettenfarbe usw.
@@ -73,7 +85,7 @@ früheren Namen „Herzraster“ entfernt es dabei automatisch.
    - Über ein Farbfeld fahren und × klicken zum Entfernen.
    - *Hintergrundfläche*: ein Rechteck zuunterst hinter dem Raster (in Illustrator „Hintergrund“ in der
      Gruppe). Es ist nur eine Fläche und verändert weder Größe noch Farbe der Punkte.
-7. **Ausgabe**
+8. **Ausgabe**
    - *Platzierung*: über dem Bild, über der aktuellen Auswahl oder in die Zeichenfläche eingepasst.
    - *Nach Farben gruppieren* (an): eine Untergruppe pro Farbe, leicht auszuwählen und umzufärben.
      Aus: Die Formen liegen in Rasterreihenfolge übereinander. Wichtig bei überlappenden Formen, damit

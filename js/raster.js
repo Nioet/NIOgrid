@@ -57,6 +57,15 @@
   ];
 
   var DEFAULTS = {
+    pattern: 'dots',       // dots = Punktraster, organic = organisches Muster, lines = Linienraster
+    orgScale: 30,          // organisch: Strukturen über die Breite
+    orgDensity: 0,         // organisch: -100 (wenig Fläche) .. 100 (viel Fläche)
+    orgInfluence: 70,      // organisch: wie stark das Bild die Breite der Formen steuert, %
+    orgStyle: 'fill',      // fill = Flächen, outline = Konturlinien
+    orgSeed: 1,            // organisch: Variante
+    strokeWidth: 1,        // Konturlinien: Stärke in pt (bezogen auf die Ausgabebreite)
+    lineCount: 60,         // Linien: Anzahl über die Breite
+    lineAngle: 90,         // Linien: Winkel in Grad (90 = senkrecht, 0 = waagerecht)
     shape: 'circle',
     cols: 48,
     gridType: 'square',    // square = 90°-Raster, hex = 120°-Raster (Dreiecksgitter)
@@ -326,7 +335,7 @@
    * suchen, jeden Konturpunkt seinem Kreis zuordnen und daraus exakte Bögen bauen.
    */
   function useField(grid, p) {
-    return !!p.merge && p.shape === 'circle' && grid.colors.length <= 24 && p.colorMode !== 'image';
+    return grid.kind !== 'paths' && !!p.merge && p.shape === 'circle' && grid.colors.length <= 24 && p.colorMode !== 'image';
   }
 
   var TAU = Math.PI * 2;
@@ -494,7 +503,7 @@
   }
 
   /* Zeichenreihenfolge: gruppiert = Farbe für Farbe (wie die Gruppen in Illustrator), sonst wie im Raster */
-  function isGrouped(grid, p) { return p.groupByColor !== false && grid.colors.length <= 24; }
+  function isGrouped(grid, p) { return grid.kind === 'paths' || (p.groupByColor !== false && grid.colors.length <= 24); }
 
   function orderedCells(grid, p) {
     if (!isGrouped(grid, p)) return grid.cells;
@@ -517,7 +526,17 @@
       out.push('<rect id="Hintergrund" x="0" y="0" width="' + W + '" height="' + H + '" fill="' + normColor(p.bgColor).hex + '"/>');
     }
     var rule = shape.subpaths.length > 1 ? ' fill-rule="evenodd"' : '';
-    if (useField(grid, p)) { // eine Fläche (zusammengesetzter Pfad) pro Farbe
+    if (grid.kind === 'paths') { // organisch / Linien: eine Gruppe pro Farbe mit einem Pfad
+      grid.paths.forEach(function (pa) {
+        var col = grid.colors[pa.ci].hex;
+        var st = grid.stroke > 0
+          ? ' fill="none" stroke="' + col + '" stroke-width="' + f2(grid.stroke) + '" stroke-linecap="round" stroke-linejoin="round"'
+          : ' fill="' + col + '"';
+        out.push('<g id="ng-c' + pa.ci + '"' + st + '>');
+        out.push('<path' + (grid.stroke > 0 ? '' : ' fill-rule="' + pa.rule + '"') + ' d="' + pa.d + '"/>');
+        out.push('</g>');
+      });
+    } else if (useField(grid, p)) { // eine Fläche (zusammengesetzter Pfad) pro Farbe
       mergedPaths(grid).forEach(function (d, ci) {
         if (d) out.push('<path id="ng-c' + ci + '" fill="' + grid.colors[ci].hex + '" fill-rule="nonzero" d="' + d + '"/>');
       });
@@ -540,6 +559,343 @@
     return out.join('\n');
   }
 
+  /* ---------- Weitere Muster: organisch (Turing-Muster) und Linien ----------
+   * Beide liefern statt Zellen fertige Pfade: grid.kind = 'paths', grid.paths = [{ ci, d, rule }].
+   * grid.stroke > 0 heißt: Konturlinien (nur Linie, keine Fläche) mit dieser Stärke in pt.
+   */
+
+  /* Ton pro Bildpunkt wie bei den Punkten (Farbintensität, Dunkelheit, Helligkeit oder gleich).
+     Liefert nx × ny Werte 0..1, -1 = durchsichtig. */
+  function toneOf(rgb, mode) {
+    if (mode === 'equal') return 1;
+    if (mode === 'light') return luma(rgb);
+    if (mode === 'ink') return 1 - Math.min(rgb[0], rgb[1], rgb[2]) / 255;
+    return 1 - luma(rgb);
+  }
+  function toneMap(img, p, nx, ny) {
+    var iw = img.width, ih = img.height, data = img.data, adj = makeAdjust(p);
+    var out = new Float32Array(nx * ny);
+    for (var j = 0; j < ny; j++) {
+      var py0 = Math.floor(j / ny * ih), py1 = Math.min(ih, Math.max(py0 + 1, Math.ceil((j + 1) / ny * ih)));
+      for (var i = 0; i < nx; i++) {
+        var px0 = Math.floor(i / nx * iw), px1 = Math.min(iw, Math.max(px0 + 1, Math.ceil((i + 1) / nx * iw)));
+        var sr = 0, sg = 0, sb = 0, sa = 0, n = 0;
+        for (var y = py0; y < py1; y++) {
+          for (var x = px0, k = (y * iw + px0) * 4; x < px1; x++, k += 4) {
+            var al = data[k + 3] / 255;
+            sr += data[k] * al; sg += data[k + 1] * al; sb += data[k + 2] * al; sa += al; n++;
+          }
+        }
+        out[j * nx + i] = (!n || sa / n < 0.5) ? -1
+          : toneOf([adj(sr / sa / 255) * 255, adj(sg / sa / 255) * 255, adj(sb / sa / 255) * 255], p.sizeMode);
+      }
+    }
+    return out;
+  }
+  // Ton (0..1) -> Anteil 0..1 mit Schwelle und Stufen wie bei den Punkten; null = leer
+  function makeLevel(p) {
+    var thr = clamp01((p.threshold || 0) / 100), steps = Math.round(p.steps || 0);
+    return function (tone) {
+      if (p.sizeMode === 'equal') return tone < 0 ? null : 1;
+      if (tone < thr || tone <= 0) return null;
+      var t = thr < 1 ? (tone - thr) / (1 - thr) : 1;
+      if (steps >= 2) t = Math.round(t * (steps - 1)) / (steps - 1);
+      else if (steps === 1) t = 1;
+      return t;
+    };
+  }
+
+  /* Box-Weichzeichner (zweimal = fast gaußförmig), getrennt nach Zeilen und Spalten, Rand fortgesetzt */
+  function boxBlur(src, nx, ny, r, tmp, dst) {
+    var i, j, s, w = 2 * r + 1;
+    for (j = 0; j < ny; j++) {
+      var o = j * nx;
+      s = 0;
+      for (i = -r; i <= r; i++) s += src[o + Math.min(nx - 1, Math.max(0, i))];
+      for (i = 0; i < nx; i++) {
+        tmp[o + i] = s / w;
+        s += src[o + Math.min(nx - 1, i + r + 1)] - src[o + Math.max(0, i - r)];
+      }
+    }
+    for (i = 0; i < nx; i++) {
+      s = 0;
+      for (j = -r; j <= r; j++) s += tmp[Math.min(ny - 1, Math.max(0, j)) * nx + i];
+      for (j = 0; j < ny; j++) {
+        dst[j * nx + i] = s / w;
+        s += tmp[Math.min(ny - 1, j + r + 1) * nx + i] - tmp[Math.max(0, j - r) * nx + i];
+      }
+    }
+  }
+  function blur2(src, nx, ny, r, tmp, mid, dst) { boxBlur(src, nx, ny, r, tmp, mid); boxBlur(mid, nx, ny, r, tmp, dst); }
+
+  /* Turing-Muster (Aktivator/Inhibitor): Nahbereich verstärkt, Umgebung hemmt.
+     Ergebnis -1..1, Streifenabstand etwa ORG_PERIOD Felder. Wird zwischengespeichert. */
+  var ORG_PERIOD = 12, orgCache = null;
+  function turingField(nx, ny, seed) {
+    var key = nx + 'x' + ny + '#' + seed;
+    if (orgCache && orgCache.key === key) return orgCache.u;
+    var N = nx * ny, u = new Float32Array(N), a = new Float32Array(N), b = new Float32Array(N);
+    var t1 = new Float32Array(N), t2 = new Float32Array(N), rnd = mulberry32(seed || 1), i, it;
+    for (i = 0; i < N; i++) u[i] = rnd() * 2 - 1;
+    for (it = 0; it < 200; it++) {
+      blur2(u, nx, ny, 2, t1, t2, a);
+      blur2(u, nx, ny, 5, t1, t2, b);
+      var lo = Infinity, hi = -Infinity;
+      for (i = 0; i < N; i++) {
+        u[i] += 0.05 * Math.tanh(4 * (a[i] - b[i])); // weich, ergibt lange Labyrinth-Linien
+        if (u[i] < lo) lo = u[i]; if (u[i] > hi) hi = u[i];
+      }
+      var sc = hi > lo ? 2 / (hi - lo) : 1;
+      for (i = 0; i < N; i++) u[i] = (u[i] - lo) * sc - 1;
+    }
+    blur2(u, nx, ny, 1, t1, t2, a); // glätten, damit die Konturen weich verlaufen
+    orgCache = { key: key, u: a };
+    return a;
+  }
+
+  /* Konturen (Wert 0) eines Feldes mit Marching Squares. Feldpunkt (i,j) liegt bei (i*dx, j*dy).
+     Liefert Linienzüge [{ pts:[[x,y]...], closed }]. */
+  function contours(v, nx, ny, dx, dy) {
+    var segs = [], E = nx * ny;
+    function hE(i, j) { return j * nx + i; }       // Kante (i,j)-(i+1,j)
+    function vE(i, j) { return E + j * nx + i; }   // Kante (i,j)-(i,j+1)
+    var ptx = {}, pty = {};
+    function pt(id, i0, j0, i1, j1) {
+      if (ptx[id] === undefined) {
+        var a = v[j0 * nx + i0], b = v[j1 * nx + i1], t = a / (a - b);
+        ptx[id] = (i0 + (i1 - i0) * t) * dx; pty[id] = (j0 + (j1 - j0) * t) * dy;
+      }
+      return id;
+    }
+    for (var j = 0; j < ny - 1; j++) {
+      for (var i = 0; i < nx - 1; i++) {
+        var v0 = v[j * nx + i], v1 = v[j * nx + i + 1], v2 = v[(j + 1) * nx + i + 1], v3 = v[(j + 1) * nx + i];
+        var c = (v0 > 0 ? 1 : 0) | (v1 > 0 ? 2 : 0) | (v2 > 0 ? 4 : 0) | (v3 > 0 ? 8 : 0);
+        if (c === 0 || c === 15) continue;
+        var e = [];
+        if ((c & 1) !== (c >> 1 & 1)) e[0] = pt(hE(i, j), i, j, i + 1, j);
+        if ((c >> 1 & 1) !== (c >> 2 & 1)) e[1] = pt(vE(i + 1, j), i + 1, j, i + 1, j + 1);
+        if ((c >> 3 & 1) !== (c >> 2 & 1)) e[2] = pt(hE(i, j + 1), i, j + 1, i + 1, j + 1);
+        if ((c & 1) !== (c >> 3 & 1)) e[3] = pt(vE(i, j), i, j, i, j + 1);
+        if (c === 5 || c === 10) {
+          var mid = (v0 + v1 + v2 + v3) > 0;
+          if ((c === 5) === mid) { segs.push([e[0], e[1]], [e[2], e[3]]); }
+          else { segs.push([e[3], e[0]], [e[1], e[2]]); }
+        } else {
+          var two = e.filter(function (x) { return x !== undefined; });
+          segs.push([two[0], two[1]]);
+        }
+      }
+    }
+    // Segmente an gemeinsamen Kantenpunkten verketten
+    var at = {};
+    segs.forEach(function (s, k) { (at[s[0]] || (at[s[0]] = [])).push(k); (at[s[1]] || (at[s[1]] = [])).push(k); });
+    var used = new Uint8Array(segs.length), out = [];
+    function walk(k, from) {
+      var ids = [from], cur = k, p = from;
+      while (cur >= 0 && !used[cur]) {
+        used[cur] = 1;
+        var s = segs[cur], q = s[0] === p ? s[1] : s[0];
+        ids.push(q);
+        var nb = at[q], nxt = -1;
+        for (var m = 0; m < nb.length; m++) if (!used[nb[m]]) { nxt = nb[m]; break; }
+        cur = nxt; p = q;
+      }
+      return ids;
+    }
+    var order = [];
+    for (var k = 0; k < segs.length; k++) { // offene Enden zuerst (Linien, die am Rand enden)
+      if (at[segs[k][0]].length === 1) order.push([k, segs[k][0]]);
+      else if (at[segs[k][1]].length === 1) order.push([k, segs[k][1]]);
+    }
+    for (k = 0; k < segs.length; k++) order.push([k, segs[k][0]]);
+    order.forEach(function (o) {
+      if (used[o[0]]) return;
+      var ids = walk(o[0], o[1]), closed = ids.length > 2 && ids[0] === ids[ids.length - 1];
+      if (closed) ids.pop();
+      if (ids.length < 2) return;
+      out.push({ pts: ids.map(function (id) { return [ptx[id], pty[id]]; }), closed: closed });
+    });
+    return out;
+  }
+
+  /* Punkte ausdünnen (Douglas-Peucker), Form bleibt bis auf tol erhalten */
+  function simplify(pts, tol) {
+    if (pts.length < 4) return pts;
+    var keep = new Uint8Array(pts.length), stack = [[0, pts.length - 1]], t2 = tol * tol;
+    keep[0] = keep[pts.length - 1] = 1;
+    while (stack.length) {
+      var r = stack.pop(), a = pts[r[0]], b = pts[r[1]], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+      var best = -1, bd = t2;
+      for (var i = r[0] + 1; i < r[1]; i++) {
+        var px = pts[i][0] - a[0], py = pts[i][1] - a[1], d;
+        if (L > 0) { var cr = px * dy - py * dx; d = cr * cr / L; } else d = px * px + py * py;
+        if (d > bd) { bd = d; best = i; }
+      }
+      if (best > 0) { keep[best] = 1; stack.push([r[0], best], [best, r[1]]); }
+    }
+    return pts.filter(function (p, i) { return keep[i]; });
+  }
+  function simplifyClosed(pts, tol) {
+    if (pts.length < 6) return pts;
+    var h = pts.length >> 1;
+    var a = simplify(pts.slice(0, h + 1), tol), b = simplify(pts.slice(h).concat([pts[0]]), tol);
+    return a.slice(0, -1).concat(b.slice(0, -1));
+  }
+
+  /* Weiche Kurve durch alle Punkte (Catmull-Rom als kubische Bézierkurven) */
+  function smoothPath(pts, closed, moveTo) {
+    var n = pts.length;
+    if (n < 2) return '';
+    var d = (moveTo === false ? 'L' : 'M') + f2(pts[0][0]) + ' ' + f2(pts[0][1]);
+    if (n === 2) return d + 'L' + f2(pts[1][0]) + ' ' + f2(pts[1][1]) + (closed ? 'Z' : '');
+    function P(i) { return closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]; }
+    var last = closed ? n : n - 1;
+    for (var i = 0; i < last; i++) {
+      var p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+      d += 'C' + f2(p1[0] + (p2[0] - p0[0]) / 6) + ' ' + f2(p1[1] + (p2[1] - p0[1]) / 6) + ' ' +
+        f2(p2[0] - (p3[0] - p1[0]) / 6) + ' ' + f2(p2[1] - (p3[1] - p1[1]) / 6) + ' ' + f2(p2[0]) + ' ' + f2(p2[1]);
+    }
+    return d + (closed ? 'Z' : '');
+  }
+
+  function patternColor(p) { return normColor(p.singleColor || DEFAULTS.singleColor); }
+  function pathGrid(img, p, W, H, extra) {
+    var c = patternColor(p);
+    var g = {
+      kind: 'paths', W: W, H: H, cols: 0, rows: 0, cell: 0, cells: [], paths: [], stroke: 0, shapes: 0,
+      colors: [{ name: c.name || c.hex, hex: c.hex.toLowerCase(), rgb: hexToRgb(c.hex), cmyk: c.cmyk || null,
+        spot: c.spot || null, tint: c.spot ? (c.tint === undefined ? 100 : c.tint) : null }]
+    };
+    return Object.assign(g, extra || {});
+  }
+
+  /* Organisches Muster: Turing-Feld, Schwelle je nach Bildton verschoben.
+     Dunkle Stellen (je nach „Größe nach“) bekommen breitere Formen. */
+  function buildOrganic(img, p) {
+    var W = p.width, H = W * img.height / img.width;
+    var nx = Math.max(16, Math.min(900, Math.round((p.orgScale || 30) * ORG_PERIOD)));
+    var ny = Math.max(16, Math.round(nx * H / W));
+    if (ny > 900) { nx = Math.max(16, Math.round(nx * 900 / ny)); ny = 900; }
+    var u = turingField(nx, ny, p.orgSeed || 1);
+    var tone = toneMap(img, p, nx, ny), level = makeLevel(p);
+    var dens = Math.max(-100, Math.min(100, p.orgDensity || 0)) / 100;
+    var infl = clamp01((p.orgInfluence === undefined ? 70 : p.orgInfluence) / 100);
+    var outline = p.orgStyle === 'outline';
+    // Flächen: Rand mit „außen“ auffüllen, damit alle Konturen geschlossen sind
+    var pad = outline ? 0 : 1, mx = nx + 2 * pad, my = ny + 2 * pad, v = new Float32Array(mx * my);
+    v.fill(-1);
+    for (var j = 0; j < ny; j++) {
+      for (var i = 0; i < nx; i++) {
+        var t = tone[j * nx + i], val;
+        if (t < 0) val = -1;
+        else {
+          var lv = level(t);
+          lv = lv === null ? 0 : lv;
+          // Schwelle: Dichte verschiebt überall, der Bildton verschiebt je nach Einfluss
+          val = u[j * nx + i] + dens * 0.9 + infl * 2.2 * (lv - 0.5);
+          if (lv === 0 && infl > 0) val = Math.min(val, -0.05);
+        }
+        if (val === 0) val = 1e-6;
+        v[(j + pad) * mx + i + pad] = val;
+      }
+    }
+    var dx = W / (nx - 1), dy = H / (ny - 1);
+    var lines = contours(v, mx, my, dx, dy), tol = Math.min(dx, dy) * 0.12, d = '';
+    lines.forEach(function (ln) {
+      var pts = ln.pts;
+      if (pad) pts = pts.map(function (q) { // zurück in die Fläche verschieben und am Rand begrenzen
+        return [Math.max(0, Math.min(W, q[0] - dx)), Math.max(0, Math.min(H, q[1] - dy))];
+      });
+      pts = ln.closed ? simplifyClosed(pts, tol) : simplify(pts, tol);
+      d += smoothPath(pts, ln.closed);
+    });
+    var sw = outline ? Math.max(0.05, +p.strokeWidth || 1) : 0;
+    return pathGrid(img, p, W, H, {
+      cols: nx, rows: ny, shapes: lines.length, stroke: sw,
+      paths: d ? [{ ci: 0, d: d, rule: 'evenodd' }] : []
+    });
+  }
+
+  /* Linienraster: parallele Linien im Winkel lineAngle, Stärke nach Bildton (Min./Max. % des Abstands) */
+  function buildLines(img, p) {
+    var W = p.width, H = W * img.height / img.width;
+    var n = Math.max(2, Math.round(p.lineCount || 60)), sp = W / n;
+    var ang = (p.lineAngle === undefined ? 90 : +p.lineAngle) * Math.PI / 180;
+    var dir = [Math.cos(ang), -Math.sin(ang)], nrm = [Math.sin(ang), Math.cos(ang)];
+    var cx = W / 2, cy = H / 2;
+    var minS = (p.minSize || 0) / 100, maxS = (p.maxSize || 0) / 100, level = makeLevel(p);
+    // Tonkarte etwas feiner als der Linienabstand
+    var res = Math.max(sp / 3, Math.max(W, H) / 900), tx = Math.max(2, Math.round(W / res)), ty = Math.max(2, Math.round(H / res));
+    var tone = toneMap(img, p, tx, ty);
+    function toneAt(x, y) {
+      var fx = Math.max(0, Math.min(tx - 1, x / W * tx - 0.5)), fy = Math.max(0, Math.min(ty - 1, y / H * ty - 0.5));
+      var i0 = Math.floor(fx), j0 = Math.floor(fy), i1 = Math.min(tx - 1, i0 + 1), j1 = Math.min(ty - 1, j0 + 1);
+      var a = tone[j0 * tx + i0], b = tone[j0 * tx + i1], c = tone[j1 * tx + i0], e = tone[j1 * tx + i1];
+      if (a < 0 || b < 0 || c < 0 || e < 0) return -1;
+      var u = fx - i0, w = fy - j0;
+      return (a * (1 - u) + b * u) * (1 - w) + (c * (1 - u) + e * u) * w;
+    }
+    function widthAt(x, y) {
+      var t = toneAt(x, y);
+      if (t < 0) return 0;
+      var lv = level(t);
+      return lv === null ? 0 : sp * (minS + (maxS - minS) * lv);
+    }
+    var half = (Math.abs(nrm[0]) * W + Math.abs(nrm[1]) * H) / 2;
+    var count = Math.floor(2 * half / sp) + 1, start = -(count - 1) / 2 * sp;
+    var d = '', shapes = 0, step = Math.max(0.25, sp / 2);
+    for (var k = 0; k < count; k++) {
+      var off = start + k * sp, ox = cx + nrm[0] * off, oy = cy + nrm[1] * off;
+      // Abschnitt der Linie innerhalb der Fläche (Schnitt mit dem Rechteck)
+      var t0 = -Infinity, t1 = Infinity, ok = true;
+      [[ox, dir[0], W], [oy, dir[1], H]].forEach(function (s) {
+        if (Math.abs(s[1]) < 1e-12) { if (s[0] < 0 || s[0] > s[2]) ok = false; return; }
+        var a = (0 - s[0]) / s[1], b = (s[2] - s[0]) / s[1];
+        t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+      });
+      if (!ok || t1 - t0 < 1e-6) continue;
+      var m = Math.max(1, Math.ceil((t1 - t0) / step)), run = [];
+      var flush = function (tipEnd) {
+        if (run.length >= 2 || (run.length === 1 && run[0].w > 0)) {
+          var top = run.map(function (q) { return [q.x + nrm[0] * q.w / 2, q.y + nrm[1] * q.w / 2]; });
+          var bot = run.map(function (q) { return [q.x - nrm[0] * q.w / 2, q.y - nrm[1] * q.w / 2]; }).reverse();
+          d += smoothPath(top, false) + smoothPath(bot, false, false).replace(/^L/, 'L') + 'Z';
+          shapes++;
+        }
+        run = [];
+      };
+      var prevW = 0, prevT = t0;
+      for (var q = 0; q <= m; q++) {
+        var t = t0 + (t1 - t0) * q / m, x = ox + dir[0] * t, y = oy + dir[1] * t, w = widthAt(x, y);
+        if (w > 1e-3) {
+          if (!run.length && q > 0 && prevW <= 1e-3) { // Spitze am Anfang
+            var tm = (prevT + t) / 2;
+            run.push({ x: ox + dir[0] * tm, y: oy + dir[1] * tm, w: 0 });
+          }
+          run.push({ x: x, y: y, w: w });
+        } else if (run.length) {
+          var te = (prevT + t) / 2; // Spitze am Ende
+          run.push({ x: ox + dir[0] * te, y: oy + dir[1] * te, w: 0 });
+          flush();
+        }
+        prevW = w; prevT = t;
+      }
+      flush();
+    }
+    return pathGrid(img, p, W, H, {
+      cols: n, rows: count, shapes: shapes,
+      paths: d ? [{ ci: 0, d: d, rule: 'nonzero' }] : []
+    });
+  }
+
+  function buildPattern(img, p) {
+    p = Object.assign({}, DEFAULTS, p || {});
+    if (p.pattern === 'organic') return buildOrganic(img, p);
+    if (p.pattern === 'lines') return buildLines(img, p);
+    return buildGrid(img, p);
+  }
+
   var api = {
     SHAPES: SHAPES,
     SHAPE_NAMES: SHAPE_NAMES,
@@ -548,6 +904,7 @@
     luma: luma,
     DEFAULTS: DEFAULTS,
     buildGrid: buildGrid,
+    buildPattern: buildPattern,
     shapeToSvgPath: shapeToSvgPath,
     toSVG: toSVG,
     isGrouped: isGrouped,

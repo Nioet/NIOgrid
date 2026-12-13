@@ -540,10 +540,24 @@ function ngArtboardFit(doc, W, H) {
     return { left: ab[0] + (abW - W * f) / 2, top: ab[1] - (abH - H * f) / 2, width: W * f };
 }
 
+/* Konturlinien: alle Pfade (auch in zusammengesetzten Pfaden) nur als Linie färben */
+function ngStrokeAll(item, col, w) {
+    var t = item.typename;
+    if (t === 'PathItem') {
+        item.filled = false; item.stroked = true;
+        item.strokeColor = col; item.strokeWidth = w;
+        item.strokeCap = StrokeCap.ROUNDENDCAP; item.strokeJoin = StrokeJoin.ROUNDENDJOIN;
+    } else if (t === 'CompoundPathItem') {
+        for (var i = 0; i < item.pathItems.length; i++) ngStrokeAll(item.pathItems[i], col, w);
+    } else if (t === 'GroupItem') {
+        for (var j = 0; j < item.pageItems.length; j++) ngStrokeAll(item.pageItems[j], col, w);
+    }
+}
+
 /*
  * Raster als SVG importieren, an die Zielposition setzen und exakt umfärben.
  * o = { svg, W, H, target, live, colors:[{name,rgb,cmyk,spot,tint}], bg:{...}|null,
- *       grouped: bool, unite: bool }
+ *       grouped: bool, unite: bool, stroke: Linienstärke in SVG-Einheiten oder 0 }
  * Gruppen im SVG heißen „ng-c<Index>“, Pfade ohne Gruppen „ng<Index>_…“.
  */
 function ngPlace(o) {
@@ -577,7 +591,7 @@ function ngPlace(o) {
 
         // Position und Größe (der unsichtbare Rahmen gibt die volle Fläche vor)
         var tgt = o.target || ngArtboardFit(doc, o.W, o.H);
-        var ratio = g.height / g.width;
+        var ratio = g.height / g.width, scale = tgt.width / o.W;
         g.width = tgt.width;
         g.height = tgt.width * ratio;
         g.position = [tgt.left, tgt.top];
@@ -590,7 +604,9 @@ function ngPlace(o) {
             for (i = 0; i < cols.length; i++) {
                 var gr = ngFindChild(g, 'ng-c' + i);
                 if (!gr) continue;
-                { // immer exakt setzen: der SVG-Import verfälscht auch RGB-Werte (Farbmanagement)
+                if (o.stroke) { // Konturlinien: Linienfarbe und -stärke, passend zur Größe im Dokument
+                    ngStrokeAll(gr, ngMakeColor(doc, cols[i]), o.stroke * scale);
+                } else { // immer exakt setzen: der SVG-Import verfälscht auch RGB-Werte (Farbmanagement)
                     doc.selection = null;
                     gr.selected = true;
                     doc.defaultFillColor = ngMakeColor(doc, cols[i]); // färbt die ganze Gruppe in einem Schritt

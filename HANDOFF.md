@@ -1,6 +1,6 @@
 # NIOgrid – Übergabe
 
-Stand: 11.12.2026, Panel-Version `?v=1.5.3` (Cache-Zähler in `index.html`).
+Stand: 11.12.2026, Panel-Version `?v=1.6.0` (Cache-Zähler in `index.html`).
 
 ## Worum es geht
 
@@ -34,6 +34,13 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
 
 ## Funktionen (Stand)
 
+- **Muster** (`pattern`): `dots` (Punktraster), `organic`, `lines`. `NG.buildPattern` verteilt darauf.
+  Organisch und Linien liefern `grid.kind = 'paths'` mit fertigen Pfaden (`grid.paths`, eine Gruppe `ng-c0`, eine Farbe = `singleColor`).
+  - Organisch: Turing-Feld (Aktivator/Inhibitor mit Box-Blur r=2/5, 200 Schritte, `tanh`), zwischengespeichert pro Größe/Variante.
+    Der Bildton verschiebt die Schwelle (`orgInfluence`), Konturen per Marching Squares, Douglas-Peucker, Catmull-Rom.
+    Konturlinien: `grid.stroke` > 0, Illustrator setzt Linienfarbe und -stärke per `ngStrokeAll` (skaliert auf die Zielbreite).
+  - Linien: parallele Linien im Winkel `lineAngle`, Breite aus Ton mit Min./Max./Schwelle/Stufen, spitze Enden an Unterbrechungen.
+  - Getestet in Node und im Browser (Playwright), **noch nicht in Illustrator**.
 - Formen: Kreis, Quadrat, Raute, Schweizerkreuz, eigene Formen aus der Auswahl (löschbar).
 - Raster 90° oder 120° (Dreiecksgitter). Größe nach Farbintensität, Dunkelheit, Helligkeit oder gleich. Stufen 0–100.
 - Farbmodi: nächste Palettenfarbe, nach Helligkeit, zufällig, **Ebenen übereinander**, Originalfarben, eine Farbe.

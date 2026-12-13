@@ -483,11 +483,29 @@
     return row;
   }
 
-  var CONTROL_BOXES = ['gridControls', 'sizeControls', 'adjustControls', 'colorControls', 'outputControls'];
+  var CONTROL_BOXES = ['patternControls', 'gridControls', 'sizeControls', 'adjustControls', 'colorControls', 'outputControls'];
 
   // Regler aus den aktuellen Werten aufbauen (auch nach „Zurücksetzen“)
   function buildParamControls() {
     CONTROL_BOXES.forEach(function (id) { $(id).innerHTML = ''; });
+    var pc = $('patternControls');
+    select(pc, 'pattern', 'Muster', [
+      ['dots', 'Punktraster'],
+      ['organic', 'Organisch (Labyrinth)'],
+      ['lines', 'Linienraster']
+    ]);
+    slider(pc, 'orgScale', 'Strukturen', 4, 120, 1, { id: 'rowOrgScale' });
+    slider(pc, 'orgDensity', 'Dichte', -100, 100, 1, { id: 'rowOrgDensity' });
+    slider(pc, 'orgInfluence', 'Bildeinfluss %', 0, 100, 1, { id: 'rowOrgInfl' });
+    slider(pc, 'orgSeed', 'Variante', 1, 999, 1, { id: 'rowOrgSeed' });
+    select(pc, 'orgStyle', 'Darstellung', [
+      ['fill', 'Flächen'],
+      ['outline', 'Konturlinien']
+    ], { id: 'rowOrgStyle' });
+    slider(pc, 'strokeWidth', 'Linienstärke pt', 0.1, 10, 0.1, { id: 'rowStroke' });
+    slider(pc, 'lineCount', 'Linien', 4, 300, 1, { id: 'rowLineCount', numMax: 600 });
+    slider(pc, 'lineAngle', 'Winkel °', 0, 180, 1, { id: 'rowLineAngle' });
+
     select($('gridControls'), 'gridType', 'Raster', [
       ['square', '90° – quadratisch'],
       ['hex', '120° – Dreiecksraster']
@@ -501,7 +519,7 @@
       ['equal', 'Alle gleich groß']
     ], { id: 'rowSizeMode' });
     slider($('sizeControls'), 'minSize', 'Min. %', 0, 300, 1, { id: 'rowMin' });
-    slider($('sizeControls'), 'maxSize', 'Max. %', 1, 300, 1);
+    slider($('sizeControls'), 'maxSize', 'Max. %', 1, 300, 1, { id: 'rowMax' });
     slider($('sizeControls'), 'steps', 'Stufen', 0, 100, 1, { id: 'rowSteps' });
     slider($('sizeControls'), 'threshold', 'Schwelle %', 0, 100, 1, { id: 'rowThr' });
 
@@ -516,7 +534,7 @@
       ['layers', 'Palette – Ebenen übereinander'],
       ['image', 'Originalfarben des Bildes'],
       ['single', 'Eine Farbe']
-    ]);
+    ], { id: 'rowColorMode' });
     checkbox($('colorControls'), 'whiteEmpty', 'Weiße Bereiche leer lassen', { id: 'rowWhite' });
     slider($('colorControls'), 'seed', 'Zufallswert', 1, 9999, 1, { id: 'rowSeed' });
     slider($('colorControls'), 'layerShiftX', 'Versatz X %', -100, 100, 1, { id: 'rowShiftX' });
@@ -663,8 +681,15 @@
     });
   }
 
+  function show(id, on) { $(id).style.display = on ? '' : 'none'; }
+
   function updateVisibility() {
-    var cm = params.colorMode;
+    var pat = params.pattern || 'dots', dots = pat === 'dots', org = pat === 'organic', lin = pat === 'lines';
+    ['rowOrgScale', 'rowOrgDensity', 'rowOrgInfl', 'rowOrgSeed', 'rowOrgStyle'].forEach(function (id) { show(id, org); });
+    show('rowStroke', org && params.orgStyle === 'outline');
+    show('rowLineCount', lin); show('rowLineAngle', lin);
+    show('secForm', dots); show('secGrid', dots);
+    var cm = dots ? params.colorMode : 'single'; // organisch und Linien: eine Farbe
     var usesPalette = cm === 'nearest' || cm === 'tone' || cm === 'random' || cm === 'layers';
     $('paletteBox').style.display = usesPalette ? '' : 'none';
     $('singleColorRow').style.display = cm === 'single' ? '' : 'none';
@@ -675,8 +700,10 @@
     if (editing && ((editing.kind === 'palette' && !usesPalette) || (editing.kind === 'single' && cm !== 'single'))) closeEditor();
     var eq = params.sizeMode === 'equal' && cm !== 'layers';
     ['rowMin', 'rowSteps', 'rowThr'].forEach(function (id) { $(id).style.display = eq ? 'none' : ''; });
+    show('rowColorMode', dots);
+    if (org) { show('rowMin', false); show('rowMax', false); } else show('rowMax', true);
     // Verschmelzen braucht wenige Farben; bei Originalfarben gibt es zu viele
-    var many = cm === 'image';
+    var many = cm === 'image' || !dots;
     $('rowGroup').style.display = many ? 'none' : '';
     $('rowMerge').style.display = many ? 'none' : '';
     var gcb = $('rowGroup').querySelector('input');
@@ -784,6 +811,11 @@
   function showInfo(grid, p, t0) {
     var colors = grid.colors;
     var ms = Math.round(performance.now() - t0);
+    if (grid.kind === 'paths') {
+      $('info').textContent = (p.pattern === 'lines' ? fmt(grid.rows) + ' Linien · ' + fmt(grid.shapes) + ' Abschnitte'
+        : fmt(grid.shapes) + (grid.stroke > 0 ? ' Konturen' : ' Formen')) + ' · ' + ms + ' ms';
+      return;
+    }
     $('info').textContent = grid.cols + ' × ' + grid.rows + ' Zellen · ' + fmt(grid.cells.length) + ' Formen' +
       (NG.useField(grid, p) ? ' → verschmolzen' : '') +
       (p.colorMode === 'image' ? ' · ' + fmt(colors.length) + ' Farben' : '') + ' · ' + ms + ' ms';
@@ -794,7 +826,7 @@
     if (!work) { cv.width = 0; cv.height = 0; lastGrid = null; return; }
     var t0 = performance.now();
     var p = effectiveParams();
-    var grid = NG.buildGrid(work, p);
+    var grid = NG.buildPattern(work, p);
     lastGrid = grid;
     if ($('secPreview').classList.contains('collapsed')) { // Vorschau eingeklappt: nur rechnen
       showInfo(grid, p, t0);
@@ -816,6 +848,20 @@
       ctx.fillStyle = p.bgColor.hex;
       ctx.fillRect(0, 0, cv.width, cv.height);
     }
+
+    if (grid.kind === 'paths') { // organisch / Linien: fertige Pfade
+      ctx.setTransform(k0(), 0, 0, k0(), 0, 0);
+      grid.paths.forEach(function (pa) {
+        var path = new Path2D(pa.d), col = grid.colors[pa.ci].hex;
+        if (grid.stroke > 0) {
+          ctx.strokeStyle = col; ctx.lineWidth = grid.stroke; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.stroke(path);
+        } else { ctx.fillStyle = col; ctx.fill(path, pa.rule); }
+      });
+      showInfo(grid, p, t0);
+      return;
+    }
+    function k0() { return sc * dpr; }
 
     var shape = currentShape();
     var up = unitPath(shape);
@@ -868,7 +914,7 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    status('SVG gespeichert (' + fmt(lastGrid.cells.length) + ' Formen).', 'ok');
+    status('SVG gespeichert (' + fmt(lastGrid.kind === 'paths' ? lastGrid.shapes : lastGrid.cells.length) + ' Formen).', 'ok');
   }
 
   function resolveTarget() {
@@ -899,7 +945,8 @@
       colors: grid.colors.map(colorForAI),
       bg: p.background ? colorForAI(p.bgColor) : null,
       grouped: NG.isGrouped(grid, p),
-      unite: !!p.merge && !NG.useField(grid, p) && NG.isGrouped(grid, p)
+      unite: grid.kind !== 'paths' && !!p.merge && !NG.useField(grid, p) && NG.isGrouped(grid, p),
+      stroke: grid.kind === 'paths' && grid.stroke > 0 ? grid.stroke : 0
     };
     return evalJSX('ngPlace(' + JSON.stringify(o) + ')').then(function (res) {
       if (!res.ok) throw new Error(res.error);
