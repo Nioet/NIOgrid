@@ -246,3 +246,41 @@ body.browser .ai-only { display: none !important; }
 }
 .swatch.drop-before::before { left: -3px; }
 .swatch.drop-after::after { right: -3px; }
+
+/* ---------- Nur Browser-App ---------- */
+body:not(.browser) .web-only { display: none !important; }
+body.browser { font-size: 12px; }
+#webHead { padding: 6px 8px; background: var(--head); border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; }
+#webHead b { font-size: 13px; letter-spacing: .02em; }
+#webHead #webVersion { color: var(--muted); font-size: 10px; }
+#webHead .hint { margin-left: auto; color: var(--muted); font-size: 11px; }
+.pastebox { margin: 4px 0; }
+.pastebox textarea {
+  width: 100%; resize: vertical; background: var(--field); color: var(--text); border: 1px solid var(--edge);
+  border-radius: 2px; font: inherit; padding: 4px;
+}
+.pastebox textarea:focus { outline: none; border-color: var(--accent); }
+input.hex, input.spotname {
+  height: 20px; background: var(--field); color: var(--text); border: 1px solid var(--edge); border-radius: 2px;
+  padding: 0 4px; font: inherit;
+}
+input.hex { width: 76px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+input.spotname { flex: 1; min-width: 0; }
+input.hex:focus, input.spotname:focus { outline: none; border-color: var(--accent); }
+#edWeb .row > label.check:first-child { flex: 0 0 auto; }
+.help { padding: 2px 0 4px; color: var(--text); }
+.help p { margin: 4px 0; }
+body.browser button, body.browser .btn { height: 22px; line-height: 20px; cursor: pointer; }
+body.browser .row select { height: 22px; }
+
+/* Breites Fenster: Vorschau links groß, Einstellungen rechts */
+@media (min-width: 900px) {
+  body.browser { overflow: hidden; }
+  body.browser #app { display: flex; height: 100vh; padding: 0; }
+  body.browser #stage { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  body.browser #secPreview { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; border-bottom: 0; }
+  body.browser #secPreview.collapsed { flex: 0 0 auto; }
+  body.browser #previewWrap { flex: 1 1 auto; min-height: 0; }
+  body.browser #side { flex: 0 0 600px; overflow-y: auto; }
+}
+@media (min-width: 1400px) { body.browser #side { flex-basis: 680px; } }

@@ -136,10 +136,30 @@ wieder als gebraucht. Fehlt ein Bild, bleiben die Einstellungen erhalten; nur da
 Gezeichnet wird über einen schnellen Import: rund 17 000 Formen dauern etwa 2,5 s gruppiert und
 etwa 9 s ungruppiert (vorher rund 85 s). Verschmolzene Flächen aus 120 000 Punkten dauern etwa 9 s.
 
-## Ohne Illustrator
+## Ohne Illustrator: Browser-App
 
-`index.html` funktioniert auch im Browser. Dann gibt es nur *SVG speichern*.
-Das SVG lässt sich danach in Illustrator öffnen.
+Für Rechner, auf denen sich das Panel nicht installieren lässt (z. B. Firmen-PC), gibt es
+**`web/NIOgrid.html`**: eine einzige Datei, ohne Installation, auch offline. Einfach per Doppelklick
+in Edge, Chrome oder Firefox öffnen. Alles läuft lokal, nichts wird hochgeladen.
+
+Alle Muster und Einstellungen sind dieselben wie im Panel. Statt „In Illustrator zeichnen“ gibt es:
+
+- **PDF speichern** (empfohlen): Vektor-PDF mit exakten Farben, CMYK bleibt CMYK, Volltonfarben werden
+  in Illustrator zu Volltonfarbfeldern. In Illustrator öffnen oder platzieren.
+- **SVG speichern / SVG kopieren**: SVG-Datei bzw. Code in die Zwischenablage, in Illustrator mit Strg+V einfügen.
+  Farben kommen dabei als RGB an.
+- **PNG speichern**: Pixelbild mit 300 ppi.
+- **Farbraum** (Bereich Farbe): CMYK oder RGB, ersetzt den Farbmodus des Dokuments.
+- **+ Eigene Form…**: Form in Illustrator kopieren und ins Feld einfügen, oder SVG-Datei wählen.
+- **+ Aus Datei…** (Palette): Farbfelder aus einer ASE-Datei (Illustrator: Farbfelder-Menü ›
+  Farbfeldbibliothek exportieren › Farbfelder für Austausch speichern) oder aus einem SVG.
+- Im Farbeditor: **Hex**-Eingabe und **Volltonfarbe** mit Namen.
+- **Projekt speichern / öffnen**: Bild und Einstellungen in einer `.niogrid`-Datei. Ein mit NIOgrid
+  gespeichertes SVG enthält die Einstellungen ebenfalls und kann so wieder geöffnet werden.
+  Das letzte Bild und die Einstellungen bleiben zusätzlich im Browser gespeichert.
+- Bild auch mit **Strg+V** einfügen (Bildschirmfoto, kopiertes Bild oder in Illustrator kopierte Grafik).
+
+Nach Änderungen am Code neu bauen: `node tools/build-web.js`.
 
 ## Dateien
 
@@ -149,5 +169,8 @@ Das SVG lässt sich danach in Illustrator öffnen.
 | `index.html`, `css/style.css` | Oberfläche |
 | `js/raster.js` | Raster-Algorithmus (Bild → Zellen → Formen, SVG) |
 | `js/main.js` | Panel-Logik, Vorschau |
+| `js/web.js` | Nur Browser-App: PDF-Export, Formen aus SVG, ASE-Farbfelder |
+| `tools/build-web.js` | Baut `web/NIOgrid.html` (alles in einer Datei) |
+| `web/NIOgrid.html` | Browser-App, fertig gebaut |
 | `jsx/host.jsx` | Illustrator-Seite: zeichnet die Formen im Dokument |
 | `install.sh` | Installation |

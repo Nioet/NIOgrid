@@ -1,0 +1,3525 @@
+<!DOCTYPE html>
+<html lang="de-DE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NIOgrid</title>
+  <meta name="description" content="NIOgrid im Browser: Bilder in Vektorraster aus Formen umwandeln">
+  <style>
+/* NIOgrid – Panel im Stil der Illustrator-Bedienfelder.
+   Die Grundfarbe kommt aus Illustrator (applyHostSkin), alle anderen Töne werden davon abgeleitet. */
+:root {
+  --bg: #323232;        /* Bedienfeld */
+  --head: #2b2b2b;      /* Kopfzeilen der Bereiche */
+  --field: #1f1f1f;     /* Eingabefelder */
+  --btn: #464646;       /* Schaltflächen */
+  --btn-hover: #505050;
+  --line: #3e3e3e;      /* Trennlinien */
+  --edge: #5a5a5a;      /* Rahmen von Feldern */
+  --text: #d6d6d6;
+  --muted: #9a9a9a;
+  --accent: #378ef0;
+  --track: #6e6e6e;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body { overflow-x: hidden; }
+
+#app { padding: 0 0 8px; width: 100%; }
+
+/* ---------- Bereiche mit Kopfzeile (wie Illustrator) ---------- */
+section { border-bottom: 1px solid var(--line); padding: 0 8px 4px; }
+section h2 {
+  margin: 0 -8px 4px;
+  padding: 0 8px;
+  height: 22px;
+  line-height: 22px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--head);
+}
+section.collapsible h2 { cursor: default; user-select: none; }
+section.collapsible h2::before {
+  content: ""; display: inline-block; width: 0; height: 0; margin: 0 6px 1px 0;
+  border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--muted);
+  vertical-align: middle;
+}
+section.collapsible.collapsed h2::before {
+  border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid var(--muted); border-right: 0;
+  margin-right: 7px;
+}
+section.collapsible.collapsed { padding-bottom: 0; }
+section.collapsible.collapsed h2 { margin-bottom: 0; }
+section.collapsible.collapsed > :not(h2) { display: none !important; }
+
+/* Breites Bedienfeld: Bereiche in zwei Spalten */
+@media (min-width: 560px) {
+  #controls { column-count: 2; column-gap: 0; column-rule: 1px solid var(--line); }
+  #controls section { break-inside: avoid; -webkit-column-break-inside: avoid; display: inline-block; width: 100%; }
+}
+
+/* ---------- Vorschau ---------- */
+#secPreview { padding: 0; }
+#secPreview h2 { margin: 0; }
+#previewWrap {
+  position: relative;
+  min-height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #e8e8e8 25%, transparent 25%),
+    linear-gradient(-45deg, #e8e8e8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e8e8e8 75%),
+    linear-gradient(-45deg, transparent 75%, #e8e8e8 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+#previewWrap.dragover { outline: 2px dashed var(--accent); outline-offset: -4px; }
+#preview { display: block; max-width: 100%; }
+#dropHint { position: absolute; color: #777; text-align: center; pointer-events: none; }
+
+#info { color: var(--muted); padding: 3px 8px 0; min-height: 14px; font-size: 10px; }
+.imgbar { padding: 0 8px 4px; border-bottom: 1px solid var(--line); margin: 2px 0 0; }
+
+/* ---------- Zeilen ---------- */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+  min-height: 20px;
+}
+.row > label:first-child { flex: 0 0 74px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row > label.btn:first-child { flex: 0 0 auto; color: var(--text); }
+.shaperow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0; }
+.shaperow .shapes { margin: 0; }
+
+/* Schieberegler wie in Illustrator: dünne Linie, kleiner Knopf */
+.row input[type=range] {
+  -webkit-appearance: none; appearance: none;
+  flex: 1; min-width: 0; height: 16px; margin: 0; background: transparent;
+}
+.row input[type=range]::-webkit-slider-runnable-track { height: 2px; background: var(--track); border-radius: 1px; }
+.row input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%;
+  background: var(--text); border: 1px solid rgba(0,0,0,.35);
+}
+.row input[type=range]:hover::-webkit-slider-thumb { background: #fff; }
+.row input[type=range]:focus { outline: none; }
+
+input.val, .row .val {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 20px;
+  background: var(--field);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  padding: 0 3px;
+  font: inherit;
+  text-align: right;
+}
+input.val:focus { outline: none; border-color: var(--accent); }
+input.val::-webkit-inner-spin-button { opacity: .4; height: 16px; }
+
+.row select {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  background: var(--field);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  padding: 0 3px;
+  font: inherit;
+}
+.row select:focus { outline: none; border-color: var(--accent); }
+
+label.check, .row > label.check:first-child {
+  display: flex; flex: 1 1 auto; align-items: center; gap: 5px; color: var(--text);
+}
+label.check input { margin: 0; accent-color: var(--accent); }
+label.check.live { font-weight: 600; }
+
+/* ---------- Schaltflächen ---------- */
+.buttons { flex-wrap: wrap; gap: 4px; }
+button, .btn {
+  height: 20px;
+  line-height: 18px;
+  background: var(--btn);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  padding: 0 8px;
+  font: inherit;
+  cursor: default;
+  white-space: nowrap;
+  display: inline-block;
+}
+button:hover, .btn:hover { background: var(--btn-hover); }
+button:active, .btn:active { filter: brightness(.9); }
+button:focus { outline: none; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover { background: #4b9cf5; }
+button:disabled { opacity: .5; }
+button.warn { background: #c9252d; border-color: #c9252d; color: #fff; }
+button.warn:hover { background: #d7373f; }
+
+/* ---------- Formen ---------- */
+.shapes { display: flex; gap: 3px; flex-wrap: wrap; margin: 2px 0; }
+.shapes .shape { position: relative; }
+.shapes .shape .del {
+  position: absolute; top: -4px; right: -4px;
+  width: 13px; height: 13px; padding: 0; border-radius: 7px;
+  font-size: 9px; line-height: 11px; display: none; z-index: 1;
+}
+.shapes .shape:hover .del { display: block; }
+.shapes .shape > button:first-child {
+  border-radius: 3px;
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.shapes .shape > button.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.shapes canvas { width: 18px; height: 18px; }
+
+/* ---------- Farben ---------- */
+.palette { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
+.swatch { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.swatch .name { font-size: 9px; color: var(--muted); max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swatch .del {
+  position: absolute; top: -5px; right: -5px;
+  width: 13px; height: 13px; padding: 0; border-radius: 7px;
+  font-size: 9px; line-height: 11px; display: none;
+}
+.swatch:hover .del { display: block; }
+
+.chip {
+  display: inline-block; width: 22px; height: 18px; border-radius: 2px;
+  border: 1px solid rgba(255,255,255,.22); position: relative; flex: 0 0 auto;
+}
+.chip.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chip.spot::after {
+  content: ""; position: absolute; right: 1px; bottom: 1px; width: 0; height: 0;
+  border-left: 6px solid transparent; border-bottom: 6px solid #fff; opacity: .9;
+}
+.slotwrap { display: flex; align-items: center; gap: 5px; }
+.slotwrap .name { font-size: 10px; color: var(--muted); }
+
+.editor { margin: 4px 0 2px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--head); }
+.editor[hidden] { display: none; }
+.editor-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.edname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edmodel { color: var(--muted); font-size: 10px; }
+.chan { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.chan b { flex: 0 0 12px; font-weight: 600; color: var(--muted); }
+.chan input[type=range] {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 7px; border-radius: 1px;
+  border: 1px solid rgba(0,0,0,.4); margin: 0;
+}
+.chan input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 0; height: 0; margin-top: 6px;
+  border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 7px solid var(--text);
+}
+.chan .val { flex: 0 0 40px; width: 40px; }
+.chan .unit { flex: 0 0 10px; color: var(--muted); }
+
+/* ---------- Status ---------- */
+#status { padding: 4px 8px 0; color: var(--muted); min-height: 14px; white-space: pre-wrap; }
+#status.error { color: #f38b85; }
+#status.ok { color: #8fd694; }
+
+body.browser .ai-only { display: none !important; }
+
+/* Palette umsortieren */
+.swatch { cursor: grab; }
+.swatch.dragging { opacity: .75; z-index: 5; pointer-events: none; cursor: grabbing; }
+.swatch.drop-before::before, .swatch.drop-after::after {
+  content: ""; position: absolute; top: 0; height: 20px; width: 2px; background: var(--accent); border-radius: 1px;
+}
+.swatch.drop-before::before { left: -3px; }
+.swatch.drop-after::after { right: -3px; }
+
+/* ---------- Nur Browser-App ---------- */
+body:not(.browser) .web-only { display: none !important; }
+body.browser { font-size: 12px; }
+#webHead { padding: 6px 8px; background: var(--head); border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; }
+#webHead b { font-size: 13px; letter-spacing: .02em; }
+#webHead #webVersion { color: var(--muted); font-size: 10px; }
+#webHead .hint { margin-left: auto; color: var(--muted); font-size: 11px; }
+.pastebox { margin: 4px 0; }
+.pastebox textarea {
+  width: 100%; resize: vertical; background: var(--field); color: var(--text); border: 1px solid var(--edge);
+  border-radius: 2px; font: inherit; padding: 4px;
+}
+.pastebox textarea:focus { outline: none; border-color: var(--accent); }
+input.hex, input.spotname {
+  height: 20px; background: var(--field); color: var(--text); border: 1px solid var(--edge); border-radius: 2px;
+  padding: 0 4px; font: inherit;
+}
+input.hex { width: 76px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+input.spotname { flex: 1; min-width: 0; }
+input.hex:focus, input.spotname:focus { outline: none; border-color: var(--accent); }
+#edWeb .row > label.check:first-child { flex: 0 0 auto; }
+.help { padding: 2px 0 4px; color: var(--text); }
+.help p { margin: 4px 0; }
+body.browser button, body.browser .btn { height: 22px; line-height: 20px; cursor: pointer; }
+body.browser .row select { height: 22px; }
+
+/* Breites Fenster: Vorschau links groß, Einstellungen rechts */
+@media (min-width: 900px) {
+  body.browser { overflow: hidden; }
+  body.browser #app { display: flex; height: 100vh; padding: 0; }
+  body.browser #stage { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  body.browser #secPreview { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; border-bottom: 0; }
+  body.browser #secPreview.collapsed { flex: 0 0 auto; }
+  body.browser #previewWrap { flex: 1 1 auto; min-height: 0; }
+  body.browser #side { flex: 0 0 600px; overflow-y: auto; }
+}
+@media (min-width: 1400px) { body.browser #side { flex-basis: 680px; } }
+
+</style>
+</head>
+<body>
+  <div id="app">
+    <div id="stage">
+    <header id="webHead" class="web-only"><b>NIOgrid</b> <span id="webVersion"></span><span class="hint">Bild ziehen, wählen oder mit Strg+V einfügen</span></header>
+    <section class="collapsible" data-key="preview" id="secPreview">
+      <h2>Vorschau</h2>
+      <div id="previewWrap" class="drop">
+        <canvas id="preview"></canvas>
+        <div id="dropHint">Bild hierher ziehen<br>oder „Bild wählen…“</div>
+      </div>
+    </section>
+    <div id="info">Kein Bild geladen</div>
+    <div class="row buttons imgbar">
+      <label class="btn">Bild wählen…<input type="file" id="fileInput" accept="image/*" hidden></label>
+      <button id="btnFromSel" class="ai-only" title="Ein Bild in Illustrator auswählen (verknüpft oder eingebettet)">Aus Auswahl</button>
+      <label class="btn web-only" title="Ein gespeichertes NIOgrid-Projekt (.niogrid) oder ein mit NIOgrid gespeichertes SVG öffnen: Einstellungen (und beim Projekt auch das Bild) werden geladen">Projekt öffnen…<input type="file" id="projectInput" accept=".niogrid,.json,.svg,application/json,image/svg+xml" hidden></label>
+      <button id="btnSaveProject" class="web-only" title="Bild und alle Einstellungen in einer Datei speichern, um später weiterzuarbeiten">Projekt speichern</button>
+    </div>
+    </div>
+
+    <div id="side">
+
+    <div id="controls">
+    <section class="collapsible" data-key="pattern">
+      <h2>Muster</h2>
+      <div id="patternControls"></div>
+    </section>
+
+    <section class="collapsible" data-key="form" id="secForm">
+      <h2>Form</h2>
+      <div class="shaperow">
+        <div id="shapeButtons" class="shapes"></div>
+        <button id="btnShapeFromSel" class="ai-only" title="Eine Form in Illustrator auswählen und als eigene Form übernehmen">+ Aus Auswahl</button>
+        <button id="btnShapeFromSvg" class="web-only" title="Eigene Form aus SVG: in Illustrator kopieren und hier einfügen, oder SVG-Datei wählen">+ Eigene Form…</button>
+      </div>
+      <div id="shapeBox" class="pastebox web-only" hidden>
+        <textarea id="shapePaste" rows="3" placeholder="Form in Illustrator kopieren (Strg+C) und hier einfügen (Strg+V). Oder SVG-Code einfügen."></textarea>
+        <div class="row buttons">
+          <label class="btn">SVG-Datei wählen…<input type="file" id="shapeFile" accept=".svg,image/svg+xml" hidden></label>
+          <button id="btnShapeCancel">Abbrechen</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="collapsible" data-key="grid" id="secGrid">
+      <h2>Raster</h2>
+      <div id="gridControls"></div>
+    </section>
+
+    <section class="collapsible" data-key="size">
+      <h2>Größe</h2>
+      <div id="sizeControls"></div>
+    </section>
+
+    <section class="collapsible collapsed" data-key="adjust">
+      <h2>Bild anpassen</h2>
+      <div id="adjustControls"></div>
+    </section>
+
+    <section class="collapsible" data-key="color">
+      <h2>Farbe</h2>
+      <div id="colorControls"></div>
+      <div id="singleColorRow" class="row">
+        <label>Farbe</label>
+        <div id="singleSlot" class="slotwrap"></div>
+      </div>
+      <div id="paletteBox">
+        <div id="palette" class="palette"></div>
+        <div class="row buttons">
+          <button id="btnAddColor" title="Neue Farbe zur Palette hinzufügen">+ Neu</button>
+          <button id="btnImportColors" class="ai-only" title="Ausgewählte Farbfelder aus dem Farbfelder-Bedienfeld übernehmen (sonst die aktuelle Flächenfarbe)">+ Aus Illustrator</button>
+          <label class="btn web-only" title="Farbfelder übernehmen: ASE-Datei (Illustrator: Farbfelder-Menü › Farbfeldbibliothek exportieren › als ASE) oder SVG">+ Aus Datei…<input type="file" id="colorFile" accept=".ase,.svg,image/svg+xml" hidden></label>
+          <button id="btnResetPalette" title="Standardfarben passend zum Dokument: CMYK oder RGB">Palette zurücksetzen</button>
+        </div>
+      </div>
+      <div class="row">
+        <label class="check" title="Eine Fläche hinter dem Raster. Sie verändert die Punkte nicht."><input type="checkbox" id="background"> Hintergrundfläche</label>
+        <div id="bgSlot" class="slotwrap"></div>
+      </div>
+      <div id="colorEditor" class="editor" hidden>
+        <div class="editor-head">
+          <span id="edSwatch" class="chip"></span>
+          <span id="edName" class="edname"></span>
+          <span id="edModel" class="edmodel"></span>
+        </div>
+        <div id="edSliders"></div>
+        <div id="edWeb" class="web-only">
+          <div class="row"><label>Hex</label><input type="text" id="edHex" class="hex" maxlength="7" spellcheck="false"></div>
+          <div class="row"><label class="check" title="Als Volltonfarbe (Sonderfarbe) ausgeben. Im PDF wird daraus in Illustrator ein Volltonfarbfeld."><input type="checkbox" id="edSpot"> Volltonfarbe</label><input type="text" id="edSpotName" class="spotname" placeholder="Name, z. B. PANTONE 806 C" spellcheck="false"></div>
+        </div>
+        <div class="row buttons">
+          <button id="btnEdFromAI" class="ai-only" title="Aktuelle Flächenfarbe bzw. das ausgewählte Farbfeld aus Illustrator übernehmen">Aus Illustrator übernehmen</button>
+          <button id="btnEdClose">Fertig</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="collapsible" data-key="output">
+      <h2>Ausgabe</h2>
+      <div id="outputControls"></div>
+      <div class="row ai-only">
+        <label class="check live"><input type="checkbox" id="liveToggle"> Live in Illustrator</label>
+        <button id="btnLiveDiscard" title="Live-Ergebnis aus dem Dokument entfernen">Verwerfen</button>
+      </div>
+      <div class="row buttons">
+        <button id="btnDraw" class="primary ai-only">In Illustrator zeichnen</button>
+        <button id="btnPdf" class="primary web-only" title="Vektor-PDF mit exakten CMYK- und Volltonfarben. In Illustrator öffnen oder platzieren.">PDF speichern</button>
+        <button id="btnSvg">SVG speichern</button>
+        <button id="btnCopySvg" class="web-only" title="SVG-Code in die Zwischenablage. In Illustrator mit Strg+V einfügen (Farben dann als RGB).">SVG kopieren</button>
+        <button id="btnPng" class="web-only" title="Pixelbild mit 300 ppi (Größe aus der Breite in pt)">PNG speichern</button>
+        <button id="btnResetAll" title="Alle Einstellungen auf die Standardwerte setzen. Eigene Formen bleiben erhalten.">Alles zurücksetzen</button>
+      </div>
+    </section>
+
+    <section class="collapsible collapsed web-only" data-key="help">
+      <h2>Hilfe: vom Browser nach Illustrator</h2>
+      <div class="help">
+        <p><b>PDF speichern</b> (empfohlen): Datei in Illustrator öffnen (Datei › Öffnen) oder platzieren und einbetten. Farben bleiben exakt: CMYK als CMYK, Volltonfarben als Volltonfarbfelder.</p>
+        <p><b>SVG kopieren</b>: in Illustrator einfach Strg+V. Schnell, aber Farben kommen als RGB an.</p>
+        <p><b>Eigene Form</b>: Form in Illustrator auswählen, Strg+C, dann hier „+ Eigene Form…“ und Strg+V ins Feld.</p>
+        <p><b>Farben aus Illustrator</b>: Farbfelder-Bedienfeld › Menü › Farbfeldbibliothek exportieren › „Farbfelder für Austausch speichern“ (.ase), dann hier „+ Aus Datei…“.</p>
+        <p><b>Weiterarbeiten</b>: „Projekt speichern“ sichert Bild und Einstellungen. Ein mit NIOgrid gespeichertes SVG enthält die Einstellungen ebenfalls. Bild und Einstellungen bleiben außerdem im Browser erhalten.</p>
+        <p>Alles läuft lokal im Browser, nichts wird hochgeladen.</p>
+      </div>
+    </section>
+    </div>
+    <div id="status"></div>
+    </div>
+  </div>
+
+  <script>
+/*
+ * NIOgrid – Kern-Algorithmus
+ * Wandelt Bildpixel in ein Raster aus Vektorformen um.
+ * Läuft im Illustrator-Panel, im Browser und in Node (für Tests).
+ *
+ * Formen werden als Pfade in einer Einheitsbox beschrieben (y zeigt nach unten):
+ *   { w, h, subpaths: [ { pts: [ {a:[x,y], i:[x,y], o:[x,y]} ... ] } ] }
+ *   a = Ankerpunkt, i = eingehender Griff, o = ausgehender Griff.
+ *   w/h = Seitenverhältnis, die größere Seite ist 1.
+ */
+(function (root) {
+  'use strict';
+
+  var K = 0.5522847498 / 2;
+
+  function cornerShape(points) {
+    return {
+      w: 1, h: 1,
+      subpaths: [{ pts: points.map(function (p) { return { a: p, i: p, o: p }; }) }]
+    };
+  }
+
+  var a = 0.35, b = 0.65; // Schweizerkreuz: Armbreite 0.3, Arme 1/6 länger als breit
+
+  var SHAPES = {
+    circle: {
+      w: 1, h: 1,
+      subpaths: [{ pts: [
+        { a: [0.5, 0], i: [0.5 - K, 0], o: [0.5 + K, 0] },
+        { a: [1, 0.5], i: [1, 0.5 - K], o: [1, 0.5 + K] },
+        { a: [0.5, 1], i: [0.5 + K, 1], o: [0.5 - K, 1] },
+        { a: [0, 0.5], i: [0, 0.5 + K], o: [0, 0.5 - K] }
+      ] }]
+    },
+    square: cornerShape([[0, 0], [1, 0], [1, 1], [0, 1]]),
+    diamond: cornerShape([[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]),
+    cross: cornerShape([[a, 0], [b, 0], [b, a], [1, a], [1, b], [b, b], [b, 1], [a, 1], [a, b], [0, b], [0, a], [a, a]])
+  };
+
+  var SHAPE_NAMES = {
+    circle: 'Kreis', square: 'Quadrat', diamond: 'Raute', cross: 'Schweizerkreuz', custom: 'Eigene Form'
+  };
+
+  // CMYK-Palette wie im ESC-2025-Design. hex = Bildschirmdarstellung, cmyk = exakter Druckwert.
+  var PALETTE_CMYK = [
+    { name: 'Black', hex: '#231f20', cmyk: [0, 0, 0, 100] },
+    { name: 'Magenta', hex: '#ec008c', cmyk: [0, 100, 0, 0] },
+    { name: 'Cyan', hex: '#00aeef', cmyk: [100, 0, 0, 0] },
+    { name: 'Yellow', hex: '#fff200', cmyk: [0, 0, 100, 0] }
+  ];
+  // Für RGB-Dokumente: reine Bildschirmfarben
+  var PALETTE_RGB = [
+    { name: 'R=0 G=0 B=0', hex: '#000000', cmyk: null },
+    { name: 'R=255 G=0 B=255', hex: '#ff00ff', cmyk: null },
+    { name: 'R=0 G=255 B=255', hex: '#00ffff', cmyk: null },
+    { name: 'R=255 G=255 B=0', hex: '#ffff00', cmyk: null }
+  ];
+
+  var DEFAULTS = {
+    pattern: 'dots',       // dots = Punktraster, organic = organisches Muster, lines = Linienraster
+    orgScale: 30,          // organisch: Strukturen über die Breite
+    orgDensity: 0,         // organisch: -100 (wenig Fläche) .. 100 (viel Fläche)
+    orgInfluence: 70,      // organisch: wie stark das Bild die Breite der Formen steuert, %
+    orgStyle: 'fill',      // fill = Flächen, outline = Konturlinien, lines = Mittellinien gleicher Stärke
+    orgSeed: 1,            // organisch: Variante
+    strokeWidth: 1,        // Konturlinien: Stärke in pt (bezogen auf die Ausgabebreite)
+    lineCount: 60,         // Linien: Anzahl über die Breite
+    lineAngle: 90,         // Linien: Winkel in Grad (90 = senkrecht, 0 = waagerecht)
+    shape: 'circle',
+    cols: 48,
+    gridType: 'square',    // square = 90°-Raster, hex = 120°-Raster (Dreiecksgitter)
+    width: 600,            // Ausgabebreite in pt
+    sizeMode: 'ink',       // ink | dark | light | equal
+    minSize: 15,           // % der Zelle
+    maxSize: 92,           // % der Zelle
+    steps: 0,              // 0 = stufenlos, sonst Anzahl Größen
+    threshold: 6,          // % Ton, darunter bleibt die Zelle leer
+    brightness: 0,         // -100 .. 100
+    contrast: 0,           // -100 .. 100
+    gamma: 1,              // 0.2 .. 3
+    colorMode: 'nearest',  // single | image | nearest | tone | random | layers
+    layerShiftX: 0,        // Ebenen: Versatz pro Farbebene in % der Zelle (Standard: kein Versatz)
+    layerShiftY: 0,
+    layerSep: 60,          // Ebenen: Farbtrennung (klein = jede Farbe nur, wo sie genau passt)
+    singleColor: { name: 'Black', hex: '#231f20', cmyk: [0, 0, 0, 100] },
+    groupByColor: true,    // eine Gruppe pro Farbe (sonst Reihenfolge wie im Raster, wichtig bei Überlagerung)
+    merge: false,          // überlappende Punkte je Farbe zu einer Fläche verschmelzen
+    palette: PALETTE_CMYK,
+    whiteEmpty: true,      // Palette: Zellen, die am ehesten weiß sind, leer lassen
+    seed: 2025,
+    background: false,
+    bgColor: { name: 'Weiß', hex: '#ffffff', cmyk: [0, 0, 0, 0] }
+  };
+
+  /* Farbe als Objekt {name, hex, cmyk?, spot?, tint?} – ältere Einstellungen speicherten nur '#rrggbb' */
+  function normColor(c) {
+    if (typeof c === 'string') return { name: c, hex: c.toLowerCase(), cmyk: null };
+    return c;
+  }
+
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+  function hexToRgb(hex) {
+    var h = String(hex).replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function rgbToHex(r, g, b) {
+    function c(v) { var s = Math.round(v).toString(16); return s.length < 2 ? '0' + s : s; }
+    return '#' + c(r) + c(g) + c(b);
+  }
+
+  function luma(rgb) { return (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255; }
+
+  // "Redmean"-Farbabstand: schnell und nah an der Wahrnehmung
+  function colorDist(c1, c2) {
+    var rm = (c1[0] + c2[0]) / 2;
+    var dr = c1[0] - c2[0], dg = c1[1] - c2[1], db = c1[2] - c2[2];
+    return (2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db;
+  }
+
+  function mulberry32(seed) {
+    var t = seed >>> 0;
+    return function () {
+      t += 0x6D2B79F5;
+      var r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* Ton- und Farbkorrektur für einen Kanalwert 0..1 */
+  function makeAdjust(p) {
+    var br = (p.brightness || 0) / 100;
+    var c = Math.max(-99, Math.min(99, p.contrast || 0)) / 100;
+    var cf = Math.tan((c + 1) * Math.PI / 4);
+    var g = p.gamma > 0 ? p.gamma : 1;
+    return function (v) {
+      v = v + br;
+      v = (v - 0.5) * cf + 0.5;
+      v = clamp01(v);
+      return Math.pow(v, 1 / g);
+    };
+  }
+
+  /**
+   * Hauptfunktion.
+   * img: { width, height, data } (RGBA, z. B. von getImageData)
+   * p:   Parameter (siehe DEFAULTS)
+   * Rückgabe: { W, H, cols, rows, cell, cells:[{x,y,s,ci}], colors:[{name,hex,rgb,cmyk}] }
+   *   x/y = Zellmitte in pt (y nach unten), s = Größe der Form (längere Seite) in pt.
+   */
+  function buildGrid(img, params) {
+    var p = Object.assign({}, DEFAULTS, params || {});
+    var iw = img.width, ih = img.height, data = img.data;
+    var cols = Math.max(1, Math.round(p.cols));
+    var W = p.width;
+    var cell = W / cols;                       // Abstand der Formen in einer Zeile
+    var isHex = p.gridType === 'hex';
+    var rowH = isHex ? cell * Math.sqrt(3) / 2 : cell; // 120°: Nachbarn bilden gleichseitige Dreiecke
+    var rows = Math.max(1, Math.round((W * ih / iw) / rowH));
+    var H = rows * rowH;
+    var adj = makeAdjust(p);
+    var thr = clamp01((p.threshold || 0) / 100);
+    var minS = (p.minSize || 0) / 100, maxS = (p.maxSize || 0) / 100;
+    var steps = Math.round(p.steps || 0);
+    var rand = mulberry32(p.seed || 1);
+
+    // Farbtabelle vorbereiten
+    var colors = [];
+    var colorIndex = {};
+    function addColor(c) {
+      var key = c.hex.toLowerCase() + (c.cmyk ? '|' + c.cmyk.join(',') : '') + (c.spot ? '|' + c.spot + '|' + c.tint : '');
+      if (colorIndex[key] === undefined) {
+        colorIndex[key] = colors.length;
+        colors.push({
+          name: c.name || c.hex, hex: c.hex.toLowerCase(), rgb: hexToRgb(c.hex), cmyk: c.cmyk || null,
+          spot: c.spot || null, tint: c.spot ? (c.tint === undefined ? 100 : c.tint) : null
+        });
+      }
+      return colorIndex[key];
+    }
+
+    var pal = (p.palette && p.palette.length ? p.palette : PALETTE_CMYK).map(function (c) {
+      return { c: c, rgb: hexToRgb(c.hex), idx: -1 };
+    });
+    var palByTone = pal.slice().sort(function (x, y) { return luma(x.rgb) - luma(y.rgb); }); // dunkel -> hell
+    var singleIdx = -1;
+    var isLayers = p.colorMode === 'layers';
+    var layerOff = [], bgRgb = null, sigma = 0.2;
+    if (isLayers) {
+      // Reihenfolge der Palette = Stapelung: erste Farbe unten, letzte oben
+      pal.forEach(function (pe, q) {
+        pe.idx = addColor(pe.c);
+        var k = q - (pal.length - 1) / 2;
+        layerOff.push([k * (p.layerShiftX || 0) / 100 * cell, k * (p.layerShiftY || 0) / 100 * cell]);
+      });
+      // „Keine Farbe“ = Weiß oder Schwarz im Bild. Der Hintergrund ist nur eine Fläche dahinter
+      // und beeinflusst die Punktgrößen nicht.
+      bgRgb = [[255, 255, 255], [0, 0, 0]];
+      sigma = 0.04 + clamp01((p.layerSep === undefined ? 60 : p.layerSep) / 100) * 0.46;
+    }
+    function sizeFromTone(tone) { // null = leer
+      if (tone < thr || tone <= 0) return null;
+      var t = thr < 1 ? (tone - thr) / (1 - thr) : 1;
+      if (steps >= 2) t = Math.round(t * (steps - 1)) / (steps - 1);
+      else if (steps === 1) t = 1;
+      var sz = cell * (minS + (maxS - minS) * t);
+      return sz < 0.05 ? null : sz;
+    }
+
+    var cells = [];
+    for (var r = 0; r < rows; r++) {
+      var off = (isHex && (r % 2 === 1)) ? 0.5 : 0;
+      var nCols = off ? cols - 1 : cols;
+      for (var c = 0; c < nCols; c++) {
+        // Bildbereich der Zelle mitteln
+        var x0 = (c + off) / cols * iw, x1 = (c + 1 + off) / cols * iw;
+        var y0 = r / rows * ih, y1 = (r + 1) / rows * ih;
+        var px0 = Math.max(0, Math.floor(x0)), px1 = Math.min(iw, Math.max(px0 + 1, Math.ceil(x1)));
+        var py0 = Math.max(0, Math.floor(y0)), py1 = Math.min(ih, Math.max(py0 + 1, Math.ceil(y1)));
+        var sr = 0, sg = 0, sb = 0, sa = 0, n = 0;
+        for (var yy = py0; yy < py1; yy++) {
+          var row = yy * iw * 4;
+          for (var xx = px0; xx < px1; xx++) {
+            var k = row + xx * 4;
+            var al = data[k + 3] / 255;
+            sr += data[k] * al; sg += data[k + 1] * al; sb += data[k + 2] * al; sa += al; n++;
+          }
+        }
+        if (n === 0 || sa / n < 0.5) continue; // transparent -> leer
+
+        var rgb = [
+          adj(sr / sa / 255) * 255,
+          adj(sg / sa / 255) * 255,
+          adj(sb / sa / 255) * 255
+        ];
+        var L = luma(rgb);
+        var cx = (c + off + 0.5) * cell, cy = (r + 0.5) * rowH;
+
+        // Ebenen: pro Palettenfarbe eine eigene Form, Größe = Anteil dieser Farbe
+        if (isLayers) {
+          var sims = [], sum = Math.exp(-Math.pow(Math.sqrt(colorDist(rgb, bgRgb[0])) / 765 / sigma, 2)) +
+            Math.exp(-Math.pow(Math.sqrt(colorDist(rgb, bgRgb[1])) / 765 / sigma, 2));
+          for (var q2 = 0; q2 < pal.length; q2++) {
+            var sm = Math.exp(-Math.pow(Math.sqrt(colorDist(rgb, pal[q2].rgb)) / 765 / sigma, 2));
+            sims.push(sm); sum += sm;
+          }
+          for (q2 = 0; q2 < pal.length; q2++) {
+            var szL = sizeFromTone(sims[q2] / (sum + 1e-12));
+            if (szL === null) continue;
+            cells.push({ x: cx + layerOff[q2][0], y: cy + layerOff[q2][1], s: szL, ci: pal[q2].idx });
+          }
+          continue;
+        }
+
+        // Farbe wählen
+        var ci;
+        if (p.colorMode === 'image') {
+          ci = addColor({ hex: rgbToHex(rgb[0], rgb[1], rgb[2]) });
+        } else if (p.colorMode === 'nearest') {
+          var best = null, bestD = Infinity;
+          for (var q = 0; q < pal.length; q++) {
+            var d = colorDist(rgb, pal[q].rgb);
+            if (d < bestD) { bestD = d; best = pal[q]; }
+          }
+          if (p.whiteEmpty && colorDist(rgb, [255, 255, 255]) < bestD) continue;
+          if (best.idx < 0) best.idx = addColor(best.c);
+          ci = best.idx;
+        } else if (p.colorMode === 'tone') {
+          var ti = Math.min(palByTone.length - 1, Math.floor(L * palByTone.length));
+          var pe = palByTone[ti];
+          if (pe.idx < 0) pe.idx = addColor(pe.c);
+          ci = pe.idx;
+        } else if (p.colorMode === 'random') {
+          var re = pal[Math.floor(rand() * pal.length)];
+          if (re.idx < 0) re.idx = addColor(re.c);
+          ci = re.idx;
+        } else { // single
+          if (singleIdx < 0) singleIdx = addColor(p.singleColor);
+          ci = singleIdx;
+        }
+
+        // Größe aus dem Ton
+        var t;
+        if (p.sizeMode === 'equal') {
+          t = 1;
+        } else {
+          var tone = p.sizeMode === 'light' ? L
+            : p.sizeMode === 'ink' ? 1 - Math.min(rgb[0], rgb[1], rgb[2]) / 255 // Farbintensität: Abstand zu Weiß
+            : 1 - L;
+          if (tone < thr || tone <= 0) continue;
+          t = thr < 1 ? (tone - thr) / (1 - thr) : 1;
+          if (steps >= 2) t = Math.round(t * (steps - 1)) / (steps - 1);
+          else if (steps === 1) t = 1;
+        }
+        var scale = minS + (maxS - minS) * t;
+        var s = cell * scale;
+        if (s < 0.05) continue;
+
+        cells.push({ x: cx, y: cy, s: s, ci: ci });
+      }
+    }
+    return { W: W, H: H, cols: cols, rows: rows, cell: cell, rowH: rowH, cells: cells, colors: colors };
+  }
+
+  /* Pfad einer Form an Position (Mitte cx/cy, Größe s) als SVG-Pfaddaten */
+  function shapeToSvgPath(shape, cx, cy, s) {
+    var ox = cx - shape.w * s / 2, oy = cy - shape.h * s / 2;
+    function f(v) { return Math.round(v * 100) / 100; }
+    function P(pt) { return f(ox + pt[0] * s) + ' ' + f(oy + pt[1] * s); }
+    var d = '';
+    shape.subpaths.forEach(function (sp) {
+      var pts = sp.pts;
+      if (!pts.length) return;
+      d += 'M' + P(pts[0].a);
+      for (var i = 0; i < pts.length; i++) {
+        var p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+        var straight = p0.o[0] === p0.a[0] && p0.o[1] === p0.a[1] && p1.i[0] === p1.a[0] && p1.i[1] === p1.a[1];
+        if (straight) d += 'L' + P(p1.a);
+        else d += 'C' + P(p0.o) + ' ' + P(p1.i) + ' ' + P(p1.a);
+      }
+      d += 'Z';
+    });
+    return d;
+  }
+
+  /* ---------- Verschmelzen ----------
+   * Jede Farbe wird zu einer einzigen Fläche (zusammengesetzter Pfad), wie Pathfinder „Vereinen“:
+   * Die Außenkontur besteht aus exakten Kreisbögen der Punkte, einzelne Punkte bleiben exakte Kreise.
+   * Lücken zwischen Punkten behalten ebenfalls ihre exakte Form aus Kreisbögen.
+   * Vorgehen: Abstandsfeld G(p) = min(|p - c_i| - r_i) abtasten, Kontur G = 0 mit Marching Squares
+   * suchen, jeden Konturpunkt seinem Kreis zuordnen und daraus exakte Bögen bauen.
+   */
+  function useField(grid, p) {
+    return grid.kind !== 'paths' && !!p.merge && p.shape === 'circle' && grid.colors.length <= 24 && p.colorMode !== 'image';
+  }
+
+  var TAU = Math.PI * 2;
+  function f2(v) { return Math.round(v * 100) / 100; }
+  function mod2pi(a) { a %= TAU; return a < 0 ? a + TAU : a; }
+
+  /* Bogen um (cx,cy) mit Radius r ab Winkel a0 über sweep (rad, mit Vorzeichen) als kubische Kurven */
+  function arcCubics(cx, cy, r, a0, sweep) {
+    var n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+    var d = '', step = sweep / n, k = 4 / 3 * Math.tan(step / 4);
+    for (var i = 0; i < n; i++) {
+      var t1 = a0 + i * step, t2 = t1 + step;
+      var c1 = Math.cos(t1), s1 = Math.sin(t1), c2 = Math.cos(t2), s2 = Math.sin(t2);
+      d += 'C' + f2(cx + r * (c1 - k * s1)) + ' ' + f2(cy + r * (s1 + k * c1)) + ' ' +
+        f2(cx + r * (c2 + k * s2)) + ' ' + f2(cy + r * (s2 - k * c2)) + ' ' + f2(cx + r * c2) + ' ' + f2(cy + r * s2);
+    }
+    return d;
+  }
+  function circlePath(cx, cy, r, positive) {
+    return 'M' + f2(cx + r) + ' ' + f2(cy) + arcCubics(cx, cy, r, 0, positive ? TAU : -TAU) + 'Z';
+  }
+
+  /* Exakte Vereinigung von Kreisen: Für jeden Kreis die Bögen bestimmen, die kein anderer Kreis
+     überdeckt, und diese an den Schnittpunkten zu geschlossenen Konturen verketten. Alle Bögen laufen
+     im selben Drehsinn um ihren Kreis, dadurch haben Außenkonturen und Lücken entgegengesetzte
+     Richtung und „nonzero“ füllt korrekt. Keine Abtastung, keine Näherung. */
+  function mergeColor(list, grid) {
+    var n0 = list.length, rmax = 0, minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    var dots = [];
+    for (var q = 0; q < n0; q++) {
+      var c = list[q], r = c.s / 2;
+      if (!(r > 0)) continue;
+      dots.push({ x: c.x, y: c.y, r: r, dead: false });
+      if (r > rmax) rmax = r;
+      if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x;
+      if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y;
+    }
+    var n = dots.length;
+    if (!n) return '';
+    var eps = 1e-7 * Math.max(1, rmax);
+
+    // Raster-Index für Nachbarn
+    var B = Math.max(2 * rmax, 1e-6), bnx = Math.floor((maxX - minX) / B) + 1, bny = Math.floor((maxY - minY) / B) + 1;
+    var buckets = new Array(bnx * bny), bi, bj;
+    for (q = 0; q < n; q++) {
+      var k = Math.floor((dots[q].y - minY) / B) * bnx + Math.floor((dots[q].x - minX) / B);
+      (buckets[k] || (buckets[k] = [])).push(q);
+    }
+    function neighbors(i, fn) {
+      var d = dots[i], ix = Math.floor((d.x - minX) / B), iy = Math.floor((d.y - minY) / B);
+      for (bj = Math.max(0, iy - 1); bj <= Math.min(bny - 1, iy + 1); bj++) {
+        for (bi = Math.max(0, ix - 1); bi <= Math.min(bnx - 1, ix + 1); bi++) {
+          var bk = buckets[bj * bnx + bi];
+          if (bk) for (var t = 0; t < bk.length; t++) if (bk[t] !== i) fn(bk[t]);
+        }
+      }
+    }
+
+    // Kreise entfernen, die ganz in einem anderen liegen (bei gleichen Kreisen bleibt einer)
+    for (q = 0; q < n; q++) {
+      (function (i) {
+        var a = dots[i];
+        neighbors(i, function (j) {
+          if (a.dead) return;
+          var b = dots[j];
+          if (b.dead) return;
+          var d = Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+          if (d + a.r <= b.r + eps && !(Math.abs(a.r - b.r) <= eps && d <= eps && i < j)) a.dead = true;
+        });
+      })(q);
+    }
+
+    var arcs = [], byCircle = new Array(n), out = '';
+    for (q = 0; q < n; q++) {
+      var A = dots[q];
+      if (A.dead) continue;
+      var iv = [];
+      neighbors(q, function (j) {
+        var Bd = dots[j];
+        if (Bd.dead) return;
+        var dx = Bd.x - A.x, dy = Bd.y - A.y, d = Math.sqrt(dx * dx + dy * dy);
+        if (d >= A.r + Bd.r - eps) return;          // berühren sich nicht
+        if (d + Bd.r <= A.r + eps) return;           // B liegt in A
+        var cosA = (A.r * A.r + d * d - Bd.r * Bd.r) / (2 * A.r * d);
+        var al = Math.acos(Math.max(-1, Math.min(1, cosA))), phi = Math.atan2(dy, dx);
+        iv.push({ s: mod2pi(phi - al), len: 2 * al, o: j });
+      });
+      if (!iv.length) { out += circlePath(A.x, A.y, A.r, true); continue; }
+      iv.sort(function (u, v) { return u.s - v.s; });
+      var s0 = iv[0].s, E = s0 + iv[0].len, eo = iv[0].o, gaps = [];
+      for (var t = 1; t < iv.length; t++) {
+        var I = iv[t];
+        if (I.s <= E + 1e-12) { if (I.s + I.len > E) { E = I.s + I.len; eo = I.o; } }
+        else { gaps.push({ a: E, ao: eo, b: I.s, bo: I.o }); E = I.s + I.len; eo = I.o; }
+      }
+      if (E < s0 + TAU - 1e-12) gaps.push({ a: E, ao: eo, b: s0 + TAU, bo: iv[0].o });
+      else { // Überdeckung reicht über den Anfang hinaus: betroffene Lücken kürzen
+        var wrap = E - TAU;
+        gaps = gaps.filter(function (g) {
+          if (g.b <= wrap + 1e-12) return false;
+          if (g.a < wrap) { g.a = wrap; g.ao = eo; }
+          return true;
+        });
+      }
+      byCircle[q] = [];
+      gaps.forEach(function (g) {
+        if (g.b - g.a < 1e-10) return;
+        var arc = {
+          c: q, a: g.a, b: g.b, next: g.bo, used: false,
+          sx: A.x + A.r * Math.cos(g.a), sy: A.y + A.r * Math.sin(g.a),
+          ex: A.x + A.r * Math.cos(g.b), ey: A.y + A.r * Math.sin(g.b)
+        };
+        arcs.push(arc); byCircle[q].push(arc);
+      });
+    }
+
+    // Startpunkte aller Bögen für die Suche nach dem Anschluss
+    var tolB = Math.max(rmax * 0.02, 1e-4), hs = {};
+    function hk(x, y) { return Math.floor(x / tolB) + ',' + Math.floor(y / tolB); }
+    arcs.forEach(function (a) { var key = hk(a.sx, a.sy); (hs[key] || (hs[key] = [])).push(a); });
+    function follow(a) {
+      var best = null, bd = Infinity, list2 = byCircle[a.next] || [];
+      list2.forEach(function (b) {
+        if (b.used && b !== first) return;
+        var d = (b.sx - a.ex) * (b.sx - a.ex) + (b.sy - a.ey) * (b.sy - a.ey);
+        if (d < bd) { bd = d; best = b; }
+      });
+      if (best && bd < tolB * tolB) return best;
+      // Ausnahme (z. B. drei Kreise in einem Punkt): nächster freier Startpunkt in der Nähe
+      var gx = Math.floor(a.ex / tolB), gy = Math.floor(a.ey / tolB);
+      best = null; bd = Infinity;
+      for (var yy = gy - 1; yy <= gy + 1; yy++) for (var xx = gx - 1; xx <= gx + 1; xx++) {
+        (hs[xx + ',' + yy] || []).forEach(function (b) {
+          if (b.used && b !== first) return;
+          var d = (b.sx - a.ex) * (b.sx - a.ex) + (b.sy - a.ey) * (b.sy - a.ey);
+          if (d < bd) { bd = d; best = b; }
+        });
+      }
+      return best;
+    }
+    var first = null;
+    for (q = 0; q < arcs.length; q++) {
+      if (arcs[q].used) continue;
+      first = arcs[q];
+      var cur = first, d2 = 'M' + f2(first.sx) + ' ' + f2(first.sy), guard = 0;
+      while (cur && guard++ < arcs.length + 1) {
+        cur.used = true;
+        var C = dots[cur.c];
+        d2 += arcCubics(C.x, C.y, C.r, cur.a, cur.b - cur.a);
+        var nx = follow(cur);
+        if (!nx || nx === first) break;
+        cur = nx;
+      }
+      out += d2 + 'Z';
+    }
+    return out;
+  }
+
+  function mergedPaths(grid) {
+    if (grid._merged) return grid._merged;
+    var by = grid.colors.map(function () { return []; });
+    grid.cells.forEach(function (c) { by[c.ci].push(c); });
+    grid._merged = by.map(function (list) { return list.length ? mergeColor(list, grid) : ''; });
+    return grid._merged;
+  }
+
+  /* Zeichenreihenfolge: gruppiert = Farbe für Farbe (wie die Gruppen in Illustrator), sonst wie im Raster */
+  function isGrouped(grid, p) { return grid.kind === 'paths' || (p.groupByColor !== false && grid.colors.length <= 24); }
+
+  function orderedCells(grid, p) {
+    if (!isGrouped(grid, p)) return grid.cells;
+    var by = grid.colors.map(function () { return []; });
+    grid.cells.forEach(function (c) { by[c.ci].push(c); });
+    return [].concat.apply([], by);
+  }
+
+  function toSVG(grid, shape, p) {
+    p = Object.assign({}, DEFAULTS, p || {});
+    var W = grid.W.toFixed(2), H = grid.H.toFixed(2);
+    var out = [];
+    out.push('<?xml version="1.0" encoding="UTF-8"?>');
+    out.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'pt" height="' + H + 'pt" viewBox="0 0 ' + W + ' ' + H + '">');
+    out.push('<g id="NIOgrid">');
+    if (p.frame) { // unsichtbarer Rahmen, damit Illustrator beim Import die volle Fläche kennt
+      out.push('<rect id="ng-rahmen" x="0" y="0" width="' + W + '" height="' + H + '" fill="none" stroke="none"/>');
+    }
+    if (p.background) {
+      out.push('<rect id="Hintergrund" x="0" y="0" width="' + W + '" height="' + H + '" fill="' + normColor(p.bgColor).hex + '"/>');
+    }
+    var rule = shape.subpaths.length > 1 ? ' fill-rule="evenodd"' : '';
+    if (grid.kind === 'paths') { // organisch / Linien: eine Gruppe pro Farbe mit einem Pfad
+      grid.paths.forEach(function (pa) {
+        var col = grid.colors[pa.ci].hex;
+        var st = grid.stroke > 0
+          ? ' fill="none" stroke="' + col + '" stroke-width="' + f2(grid.stroke) + '" stroke-linecap="round" stroke-linejoin="round"'
+          : ' fill="' + col + '"';
+        out.push('<g id="ng-c' + pa.ci + '"' + st + '>');
+        out.push('<path' + (grid.stroke > 0 ? '' : ' fill-rule="' + pa.rule + '"') + ' d="' + pa.d + '"/>');
+        out.push('</g>');
+      });
+    } else if (useField(grid, p)) { // eine Fläche (zusammengesetzter Pfad) pro Farbe
+      mergedPaths(grid).forEach(function (d, ci) {
+        if (d) out.push('<path id="ng-c' + ci + '" fill="' + grid.colors[ci].hex + '" fill-rule="nonzero" d="' + d + '"/>');
+      });
+    } else if (isGrouped(grid, p)) {
+      var byColor = grid.colors.map(function () { return []; });
+      grid.cells.forEach(function (c) { byColor[c.ci].push(c); });
+      byColor.forEach(function (list, ci) {
+        if (!list.length) return;
+        out.push('<g id="ng-c' + ci + '" fill="' + grid.colors[ci].hex + '"' + rule + '>');
+        list.forEach(function (c) { out.push('<path d="' + shapeToSvgPath(shape, c.x, c.y, c.s) + '"/>'); });
+        out.push('</g>');
+      });
+    } else {
+      grid.cells.forEach(function (c, i) {
+        out.push('<path id="ng' + c.ci + '_' + i + '" fill="' + grid.colors[c.ci].hex + '"' + rule + ' d="' + shapeToSvgPath(shape, c.x, c.y, c.s) + '"/>');
+      });
+    }
+    out.push('</g>');
+    out.push('</svg>');
+    return out.join('\n');
+  }
+
+  /* ---------- Weitere Muster: organisch (Turing-Muster) und Linien ----------
+   * Beide liefern statt Zellen fertige Pfade: grid.kind = 'paths', grid.paths = [{ ci, d, rule }].
+   * grid.stroke > 0 heißt: Konturlinien (nur Linie, keine Fläche) mit dieser Stärke in pt.
+   */
+
+  /* Ton pro Bildpunkt wie bei den Punkten (Farbintensität, Dunkelheit, Helligkeit oder gleich).
+     Liefert nx × ny Werte 0..1, -1 = durchsichtig. */
+  function toneOf(rgb, mode) {
+    if (mode === 'equal') return 1;
+    if (mode === 'light') return luma(rgb);
+    if (mode === 'ink') return 1 - Math.min(rgb[0], rgb[1], rgb[2]) / 255;
+    return 1 - luma(rgb);
+  }
+  function toneMap(img, p, nx, ny) {
+    var iw = img.width, ih = img.height, data = img.data, adj = makeAdjust(p);
+    var out = new Float32Array(nx * ny);
+    for (var j = 0; j < ny; j++) {
+      var py0 = Math.floor(j / ny * ih), py1 = Math.min(ih, Math.max(py0 + 1, Math.ceil((j + 1) / ny * ih)));
+      for (var i = 0; i < nx; i++) {
+        var px0 = Math.floor(i / nx * iw), px1 = Math.min(iw, Math.max(px0 + 1, Math.ceil((i + 1) / nx * iw)));
+        var sr = 0, sg = 0, sb = 0, sa = 0, n = 0;
+        for (var y = py0; y < py1; y++) {
+          for (var x = px0, k = (y * iw + px0) * 4; x < px1; x++, k += 4) {
+            var al = data[k + 3] / 255;
+            sr += data[k] * al; sg += data[k + 1] * al; sb += data[k + 2] * al; sa += al; n++;
+          }
+        }
+        out[j * nx + i] = (!n || sa / n < 0.5) ? -1
+          : toneOf([adj(sr / sa / 255) * 255, adj(sg / sa / 255) * 255, adj(sb / sa / 255) * 255], p.sizeMode);
+      }
+    }
+    return out;
+  }
+  // Ton (0..1) -> Anteil 0..1 mit Schwelle und Stufen wie bei den Punkten; null = leer
+  function makeLevel(p) {
+    var thr = clamp01((p.threshold || 0) / 100), steps = Math.round(p.steps || 0);
+    return function (tone) {
+      if (p.sizeMode === 'equal') return tone < 0 ? null : 1;
+      if (tone < thr || tone <= 0) return null;
+      var t = thr < 1 ? (tone - thr) / (1 - thr) : 1;
+      if (steps >= 2) t = Math.round(t * (steps - 1)) / (steps - 1);
+      else if (steps === 1) t = 1;
+      return t;
+    };
+  }
+
+  /* Box-Weichzeichner (zweimal = fast gaußförmig), getrennt nach Zeilen und Spalten, Rand fortgesetzt */
+  function boxBlur(src, nx, ny, r, tmp, dst) {
+    var i, j, s, w = 2 * r + 1;
+    for (j = 0; j < ny; j++) {
+      var o = j * nx;
+      s = 0;
+      for (i = -r; i <= r; i++) s += src[o + Math.min(nx - 1, Math.max(0, i))];
+      for (i = 0; i < nx; i++) {
+        tmp[o + i] = s / w;
+        s += src[o + Math.min(nx - 1, i + r + 1)] - src[o + Math.max(0, i - r)];
+      }
+    }
+    for (i = 0; i < nx; i++) {
+      s = 0;
+      for (j = -r; j <= r; j++) s += tmp[Math.min(ny - 1, Math.max(0, j)) * nx + i];
+      for (j = 0; j < ny; j++) {
+        dst[j * nx + i] = s / w;
+        s += tmp[Math.min(ny - 1, j + r + 1) * nx + i] - tmp[Math.max(0, j - r) * nx + i];
+      }
+    }
+  }
+  function blur2(src, nx, ny, r, tmp, mid, dst) { boxBlur(src, nx, ny, r, tmp, mid); boxBlur(mid, nx, ny, r, tmp, dst); }
+
+  /* Turing-Muster (Aktivator/Inhibitor): Nahbereich verstärkt, Umgebung hemmt.
+     Ergebnis -1..1, Streifenabstand etwa ORG_PERIOD Felder. Wird zwischengespeichert. */
+  var ORG_PERIOD = 12, orgCache = null;
+  function turingField(nx, ny, seed) {
+    var key = nx + 'x' + ny + '#' + seed;
+    if (orgCache && orgCache.key === key) return orgCache.u;
+    var N = nx * ny, u = new Float32Array(N), a = new Float32Array(N), b = new Float32Array(N);
+    var t1 = new Float32Array(N), t2 = new Float32Array(N), rnd = mulberry32(seed || 1), i, it;
+    for (i = 0; i < N; i++) u[i] = rnd() * 2 - 1;
+    for (it = 0; it < 200; it++) {
+      blur2(u, nx, ny, 2, t1, t2, a);
+      blur2(u, nx, ny, 5, t1, t2, b);
+      var lo = Infinity, hi = -Infinity;
+      for (i = 0; i < N; i++) {
+        u[i] += 0.05 * Math.tanh(4 * (a[i] - b[i])); // weich, ergibt lange Labyrinth-Linien
+        if (u[i] < lo) lo = u[i]; if (u[i] > hi) hi = u[i];
+      }
+      var sc = hi > lo ? 2 / (hi - lo) : 1;
+      for (i = 0; i < N; i++) u[i] = (u[i] - lo) * sc - 1;
+    }
+    blur2(u, nx, ny, 1, t1, t2, a); // glätten, damit die Konturen weich verlaufen
+    orgCache = { key: key, u: a };
+    return a;
+  }
+
+  /* Konturen (Wert 0) eines Feldes mit Marching Squares. Feldpunkt (i,j) liegt bei (i*dx, j*dy).
+     Liefert Linienzüge [{ pts:[[x,y]...], closed }]. */
+  function contours(v, nx, ny, dx, dy) {
+    var segs = [], E = nx * ny;
+    function hE(i, j) { return j * nx + i; }       // Kante (i,j)-(i+1,j)
+    function vE(i, j) { return E + j * nx + i; }   // Kante (i,j)-(i,j+1)
+    var ptx = {}, pty = {};
+    function pt(id, i0, j0, i1, j1) {
+      if (ptx[id] === undefined) {
+        var a = v[j0 * nx + i0], b = v[j1 * nx + i1], t = a / (a - b);
+        ptx[id] = (i0 + (i1 - i0) * t) * dx; pty[id] = (j0 + (j1 - j0) * t) * dy;
+      }
+      return id;
+    }
+    for (var j = 0; j < ny - 1; j++) {
+      for (var i = 0; i < nx - 1; i++) {
+        var v0 = v[j * nx + i], v1 = v[j * nx + i + 1], v2 = v[(j + 1) * nx + i + 1], v3 = v[(j + 1) * nx + i];
+        var c = (v0 > 0 ? 1 : 0) | (v1 > 0 ? 2 : 0) | (v2 > 0 ? 4 : 0) | (v3 > 0 ? 8 : 0);
+        if (c === 0 || c === 15) continue;
+        var e = [];
+        if ((c & 1) !== (c >> 1 & 1)) e[0] = pt(hE(i, j), i, j, i + 1, j);
+        if ((c >> 1 & 1) !== (c >> 2 & 1)) e[1] = pt(vE(i + 1, j), i + 1, j, i + 1, j + 1);
+        if ((c >> 3 & 1) !== (c >> 2 & 1)) e[2] = pt(hE(i, j + 1), i, j + 1, i + 1, j + 1);
+        if ((c & 1) !== (c >> 3 & 1)) e[3] = pt(vE(i, j), i, j, i, j + 1);
+        if (c === 5 || c === 10) {
+          var mid = (v0 + v1 + v2 + v3) > 0;
+          if ((c === 5) === mid) { segs.push([e[0], e[1]], [e[2], e[3]]); }
+          else { segs.push([e[3], e[0]], [e[1], e[2]]); }
+        } else {
+          var two = e.filter(function (x) { return x !== undefined; });
+          segs.push([two[0], two[1]]);
+        }
+      }
+    }
+    // Segmente an gemeinsamen Kantenpunkten verketten
+    var at = {};
+    segs.forEach(function (s, k) { (at[s[0]] || (at[s[0]] = [])).push(k); (at[s[1]] || (at[s[1]] = [])).push(k); });
+    var used = new Uint8Array(segs.length), out = [];
+    function walk(k, from) {
+      var ids = [from], cur = k, p = from;
+      while (cur >= 0 && !used[cur]) {
+        used[cur] = 1;
+        var s = segs[cur], q = s[0] === p ? s[1] : s[0];
+        ids.push(q);
+        var nb = at[q], nxt = -1;
+        for (var m = 0; m < nb.length; m++) if (!used[nb[m]]) { nxt = nb[m]; break; }
+        cur = nxt; p = q;
+      }
+      return ids;
+    }
+    var order = [];
+    for (var k = 0; k < segs.length; k++) { // offene Enden zuerst (Linien, die am Rand enden)
+      if (at[segs[k][0]].length === 1) order.push([k, segs[k][0]]);
+      else if (at[segs[k][1]].length === 1) order.push([k, segs[k][1]]);
+    }
+    for (k = 0; k < segs.length; k++) order.push([k, segs[k][0]]);
+    order.forEach(function (o) {
+      if (used[o[0]]) return;
+      var ids = walk(o[0], o[1]), closed = ids.length > 2 && ids[0] === ids[ids.length - 1];
+      if (closed) ids.pop();
+      if (ids.length < 2) return;
+      out.push({ pts: ids.map(function (id) { return [ptx[id], pty[id]]; }), closed: closed });
+    });
+    return out;
+  }
+
+  /* Punkte ausdünnen (Douglas-Peucker), Form bleibt bis auf tol erhalten */
+  function simplify(pts, tol) {
+    if (pts.length < 4) return pts;
+    var keep = new Uint8Array(pts.length), stack = [[0, pts.length - 1]], t2 = tol * tol;
+    keep[0] = keep[pts.length - 1] = 1;
+    while (stack.length) {
+      var r = stack.pop(), a = pts[r[0]], b = pts[r[1]], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+      var best = -1, bd = t2;
+      for (var i = r[0] + 1; i < r[1]; i++) {
+        var px = pts[i][0] - a[0], py = pts[i][1] - a[1], d;
+        if (L > 0) { var cr = px * dy - py * dx; d = cr * cr / L; } else d = px * px + py * py;
+        if (d > bd) { bd = d; best = i; }
+      }
+      if (best > 0) { keep[best] = 1; stack.push([r[0], best], [best, r[1]]); }
+    }
+    return pts.filter(function (p, i) { return keep[i]; });
+  }
+  function simplifyClosed(pts, tol) {
+    if (pts.length < 6) return pts;
+    var h = pts.length >> 1;
+    var a = simplify(pts.slice(0, h + 1), tol), b = simplify(pts.slice(h).concat([pts[0]]), tol);
+    return a.slice(0, -1).concat(b.slice(0, -1));
+  }
+
+  /* Weiche Kurve durch alle Punkte (Catmull-Rom als kubische Bézierkurven) */
+  function smoothPath(pts, closed, moveTo) {
+    var n = pts.length;
+    if (n < 2) return '';
+    var d = (moveTo === false ? 'L' : 'M') + f2(pts[0][0]) + ' ' + f2(pts[0][1]);
+    if (n === 2) return d + 'L' + f2(pts[1][0]) + ' ' + f2(pts[1][1]) + (closed ? 'Z' : '');
+    function P(i) { return closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]; }
+    var last = closed ? n : n - 1;
+    for (var i = 0; i < last; i++) {
+      var p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+      d += 'C' + f2(p1[0] + (p2[0] - p0[0]) / 6) + ' ' + f2(p1[1] + (p2[1] - p0[1]) / 6) + ' ' +
+        f2(p2[0] - (p3[0] - p1[0]) / 6) + ' ' + f2(p2[1] - (p3[1] - p1[1]) / 6) + ' ' + f2(p2[0]) + ' ' + f2(p2[1]);
+    }
+    return d + (closed ? 'Z' : '');
+  }
+
+  /* Ausdünnen (Zhang-Suen): Maske wird auf 1 Pixel breite Mittellinien reduziert */
+  function thin(m, nx, ny) {
+    var del = [], changed = true, pass, i, j, k;
+    function at(i, j) { return i < 0 || j < 0 || i >= nx || j >= ny ? 0 : m[j * nx + i]; }
+    while (changed) {
+      changed = false;
+      for (pass = 0; pass < 2; pass++) {
+        del.length = 0;
+        for (j = 0; j < ny; j++) {
+          for (i = 0; i < nx; i++) {
+            k = j * nx + i;
+            if (!m[k]) continue;
+            var p2 = at(i, j - 1), p3 = at(i + 1, j - 1), p4 = at(i + 1, j), p5 = at(i + 1, j + 1),
+              p6 = at(i, j + 1), p7 = at(i - 1, j + 1), p8 = at(i - 1, j), p9 = at(i - 1, j - 1);
+            var b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+            if (b < 2 || b > 6) continue;
+            var a = (!p2 && p3) + (!p3 && p4) + (!p4 && p5) + (!p5 && p6) + (!p6 && p7) + (!p7 && p8) + (!p8 && p9) + (!p9 && p2);
+            if (a !== 1) continue;
+            if (pass === 0 ? (p2 && p4 && p6) || (p4 && p6 && p8) : (p2 && p4 && p8) || (p2 && p6 && p8)) continue;
+            del.push(k);
+          }
+        }
+        for (k = 0; k < del.length; k++) m[del[k]] = 0;
+        if (del.length) changed = true;
+      }
+    }
+    return m;
+  }
+
+  /* Mittellinien einer Maske als Linienzüge (Feldkoordinaten). Kurze Seitenäste unter minLen fallen weg. */
+  function skeletonLines(mask, nx, ny, minLen) {
+    var m = thin(mask, nx, ny), N = nx * ny;
+    // Nachbarn: waagrecht/senkrecht immer, diagonal nur ohne gemeinsamen geraden Nachbarn (keine Scheinkreuzungen)
+    function nb(k) {
+      var i = k % nx, j = (k - i) / nx, out = [];
+      var n = j > 0 && m[k - nx], s = j < ny - 1 && m[k + nx], w = i > 0 && m[k - 1], e = i < nx - 1 && m[k + 1];
+      if (n) out.push(k - nx); if (s) out.push(k + nx); if (w) out.push(k - 1); if (e) out.push(k + 1);
+      if (j > 0 && i > 0 && m[k - nx - 1] && !n && !w) out.push(k - nx - 1);
+      if (j > 0 && i < nx - 1 && m[k - nx + 1] && !n && !e) out.push(k - nx + 1);
+      if (j < ny - 1 && i > 0 && m[k + nx - 1] && !s && !w) out.push(k + nx - 1);
+      if (j < ny - 1 && i < nx - 1 && m[k + nx + 1] && !s && !e) out.push(k + nx + 1);
+      return out;
+    }
+    var deg = new Uint8Array(N), k, list = [];
+    for (k = 0; k < N; k++) if (m[k]) { deg[k] = nb(k).length; list.push(k); }
+    var seen = new Set(), paths = [];
+    function ek(a, b) { return a < b ? a * N + b : b * N + a; }
+    function walk(start, next) {
+      var path = [start], prev = start, cur = next;
+      seen.add(ek(start, next));
+      while (deg[cur] === 2 && cur !== start) {
+        path.push(cur);
+        var ns = nb(cur), nx2 = -1;
+        for (var q = 0; q < ns.length; q++) if (ns[q] !== prev && !seen.has(ek(cur, ns[q]))) { nx2 = ns[q]; break; }
+        if (nx2 < 0) break;
+        seen.add(ek(cur, nx2)); prev = cur; cur = nx2;
+      }
+      path.push(cur);
+      return path;
+    }
+    list.forEach(function (k) {
+      if (deg[k] === 2) return;
+      if (deg[k] === 0) { paths.push({ px: [k], closed: false }); return; }
+      nb(k).forEach(function (n) {
+        if (seen.has(ek(k, n))) return;
+        var px = walk(k, n);
+        // Seitenast: ein Ende frei, das andere an einer Verzweigung, und kurz
+        var a = deg[px[0]], b = deg[px[px.length - 1]];
+        if (((a === 1 && b >= 3) || (b === 1 && a >= 3)) && px.length < minLen) return;
+        paths.push({ px: px, closed: false });
+      });
+    });
+    list.forEach(function (k) { // geschlossene Ringe ohne Verzweigung
+      if (deg[k] !== 2) return;
+      nb(k).forEach(function (n) {
+        if (seen.has(ek(k, n))) return;
+        var px = walk(k, n);
+        if (px[px.length - 1] === k) px.pop();
+        paths.push({ px: px, closed: true });
+      });
+    });
+    return paths.map(function (pa) {
+      return { pts: pa.px.map(function (k) { var i = k % nx; return [i, (k - i) / nx]; }), closed: pa.closed };
+    });
+  }
+
+  /* Linienzug glätten (gleitender Mittelwert), Enden bleiben fest */
+  function relax(pts, closed, passes) {
+    var n = pts.length;
+    if (n < 3) return pts;
+    for (var it = 0; it < passes; it++) {
+      var o = pts.slice();
+      for (var i = 0; i < n; i++) {
+        if (!closed && (i === 0 || i === n - 1)) continue;
+        var a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+        o[i] = [(a[0] + 2 * pts[i][0] + b[0]) / 4, (a[1] + 2 * pts[i][1] + b[1]) / 4];
+      }
+      pts = o;
+    }
+    return pts;
+  }
+
+  function patternColor(p) { return normColor(p.singleColor || DEFAULTS.singleColor); }
+  function pathGrid(img, p, W, H, extra) {
+    var c = patternColor(p);
+    var g = {
+      kind: 'paths', W: W, H: H, cols: 0, rows: 0, cell: 0, cells: [], paths: [], stroke: 0, shapes: 0,
+      colors: [{ name: c.name || c.hex, hex: c.hex.toLowerCase(), rgb: hexToRgb(c.hex), cmyk: c.cmyk || null,
+        spot: c.spot || null, tint: c.spot ? (c.tint === undefined ? 100 : c.tint) : null }]
+    };
+    return Object.assign(g, extra || {});
+  }
+
+  /* Organisches Muster: Turing-Feld, Schwelle je nach Bildton verschoben.
+     Dunkle Stellen (je nach „Größe nach“) bekommen breitere Formen. */
+  function buildOrganic(img, p) {
+    var W = p.width, H = W * img.height / img.width;
+    var nx = Math.max(16, Math.min(900, Math.round((p.orgScale || 30) * ORG_PERIOD)));
+    var ny = Math.max(16, Math.round(nx * H / W));
+    if (ny > 900) { nx = Math.max(16, Math.round(nx * 900 / ny)); ny = 900; }
+    var u = turingField(nx, ny, p.orgSeed || 1);
+    var tone = toneMap(img, p, nx, ny), level = makeLevel(p);
+    var dens = Math.max(-100, Math.min(100, p.orgDensity || 0)) / 100;
+    var infl = clamp01((p.orgInfluence === undefined ? 70 : p.orgInfluence) / 100);
+    var outline = p.orgStyle === 'outline', center = p.orgStyle === 'lines';
+    // Flächen: Rand mit „außen“ auffüllen, damit alle Konturen geschlossen sind
+    var pad = outline || center ? 0 : 1, mx = nx + 2 * pad, my = ny + 2 * pad, v = new Float32Array(mx * my);
+    v.fill(-1);
+    for (var j = 0; j < ny; j++) {
+      for (var i = 0; i < nx; i++) {
+        var t = tone[j * nx + i], val;
+        if (t < 0) val = -1;
+        else {
+          var lv = level(t);
+          lv = lv === null ? 0 : lv;
+          // Schwelle: Dichte verschiebt überall, der Bildton verschiebt je nach Einfluss
+          val = u[j * nx + i] + dens * 0.9 + infl * 2.2 * (lv - 0.5);
+          if (lv === 0 && infl > 0) val = Math.min(val, -0.05);
+        }
+        if (val === 0) val = 1e-6;
+        v[(j + pad) * mx + i + pad] = val;
+      }
+    }
+    var dx = W / (nx - 1), dy = H / (ny - 1);
+    if (center) { // Mittellinien: alle gleich stark, runde Enden
+      var mask = new Uint8Array(nx * ny);
+      for (var q = 0; q < mask.length; q++) mask[q] = v[q] > 0 ? 1 : 0;
+      var sk = skeletonLines(mask, nx, ny, ORG_PERIOD * 0.4), cd = '';
+      sk.forEach(function (ln) {
+        var pts = relax(ln.pts, ln.closed, 8).map(function (q) { return [q[0] * dx, q[1] * dy]; });
+        if (pts.length === 1) { cd += 'M' + f2(pts[0][0]) + ' ' + f2(pts[0][1]) + 'l0.01 0'; return; }
+        pts = ln.closed ? simplifyClosed(pts, Math.min(dx, dy) * 0.25) : simplify(pts, Math.min(dx, dy) * 0.25);
+        cd += smoothPath(pts, ln.closed);
+      });
+      return pathGrid(img, p, W, H, {
+        cols: nx, rows: ny, shapes: sk.length, stroke: Math.max(0.05, +p.strokeWidth || 1), center: true,
+        paths: cd ? [{ ci: 0, d: cd, rule: 'nonzero' }] : []
+      });
+    }
+    var lines = contours(v, mx, my, dx, dy), tol = Math.min(dx, dy) * 0.12, d = '';
+    lines.forEach(function (ln) {
+      var pts = ln.pts;
+      if (pad) pts = pts.map(function (q) { // zurück in die Fläche verschieben und am Rand begrenzen
+        return [Math.max(0, Math.min(W, q[0] - dx)), Math.max(0, Math.min(H, q[1] - dy))];
+      });
+      pts = ln.closed ? simplifyClosed(pts, tol) : simplify(pts, tol);
+      d += smoothPath(pts, ln.closed);
+    });
+    var sw = outline ? Math.max(0.05, +p.strokeWidth || 1) : 0;
+    return pathGrid(img, p, W, H, {
+      cols: nx, rows: ny, shapes: lines.length, stroke: sw,
+      paths: d ? [{ ci: 0, d: d, rule: 'evenodd' }] : []
+    });
+  }
+
+  /* Linienraster: parallele Linien im Winkel lineAngle, Stärke nach Bildton (Min./Max. % des Abstands) */
+  function buildLines(img, p) {
+    var W = p.width, H = W * img.height / img.width;
+    var n = Math.max(2, Math.round(p.lineCount || 60)), sp = W / n;
+    var ang = (p.lineAngle === undefined ? 90 : +p.lineAngle) * Math.PI / 180;
+    var dir = [Math.cos(ang), -Math.sin(ang)], nrm = [Math.sin(ang), Math.cos(ang)];
+    var cx = W / 2, cy = H / 2;
+    var minS = (p.minSize || 0) / 100, maxS = (p.maxSize || 0) / 100, level = makeLevel(p);
+    // Tonkarte etwas feiner als der Linienabstand
+    var res = Math.max(sp / 3, Math.max(W, H) / 900), tx = Math.max(2, Math.round(W / res)), ty = Math.max(2, Math.round(H / res));
+    var tone = toneMap(img, p, tx, ty);
+    function toneAt(x, y) {
+      var fx = Math.max(0, Math.min(tx - 1, x / W * tx - 0.5)), fy = Math.max(0, Math.min(ty - 1, y / H * ty - 0.5));
+      var i0 = Math.floor(fx), j0 = Math.floor(fy), i1 = Math.min(tx - 1, i0 + 1), j1 = Math.min(ty - 1, j0 + 1);
+      var a = tone[j0 * tx + i0], b = tone[j0 * tx + i1], c = tone[j1 * tx + i0], e = tone[j1 * tx + i1];
+      if (a < 0 || b < 0 || c < 0 || e < 0) return -1;
+      var u = fx - i0, w = fy - j0;
+      return (a * (1 - u) + b * u) * (1 - w) + (c * (1 - u) + e * u) * w;
+    }
+    function widthAt(x, y) {
+      var t = toneAt(x, y);
+      if (t < 0) return 0;
+      var lv = level(t);
+      return lv === null ? 0 : sp * (minS + (maxS - minS) * lv);
+    }
+    var half = (Math.abs(nrm[0]) * W + Math.abs(nrm[1]) * H) / 2;
+    var count = Math.floor(2 * half / sp) + 1, start = -(count - 1) / 2 * sp;
+    var d = '', shapes = 0, step = Math.max(0.25, sp / 2);
+    for (var k = 0; k < count; k++) {
+      var off = start + k * sp, ox = cx + nrm[0] * off, oy = cy + nrm[1] * off;
+      // Abschnitt der Linie innerhalb der Fläche (Schnitt mit dem Rechteck)
+      var t0 = -Infinity, t1 = Infinity, ok = true;
+      [[ox, dir[0], W], [oy, dir[1], H]].forEach(function (s) {
+        if (Math.abs(s[1]) < 1e-12) { if (s[0] < 0 || s[0] > s[2]) ok = false; return; }
+        var a = (0 - s[0]) / s[1], b = (s[2] - s[0]) / s[1];
+        t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+      });
+      if (!ok || t1 - t0 < 1e-6) continue;
+      var m = Math.max(1, Math.ceil((t1 - t0) / step)), run = [];
+      var flush = function (tipEnd) {
+        if (run.length >= 2 || (run.length === 1 && run[0].w > 0)) {
+          var top = run.map(function (q) { return [q.x + nrm[0] * q.w / 2, q.y + nrm[1] * q.w / 2]; });
+          var bot = run.map(function (q) { return [q.x - nrm[0] * q.w / 2, q.y - nrm[1] * q.w / 2]; }).reverse();
+          d += smoothPath(top, false) + smoothPath(bot, false, false).replace(/^L/, 'L') + 'Z';
+          shapes++;
+        }
+        run = [];
+      };
+      var prevW = 0, prevT = t0;
+      for (var q = 0; q <= m; q++) {
+        var t = t0 + (t1 - t0) * q / m, x = ox + dir[0] * t, y = oy + dir[1] * t, w = widthAt(x, y);
+        if (w > 1e-3) {
+          if (!run.length && q > 0 && prevW <= 1e-3) { // Spitze am Anfang
+            var tm = (prevT + t) / 2;
+            run.push({ x: ox + dir[0] * tm, y: oy + dir[1] * tm, w: 0 });
+          }
+          run.push({ x: x, y: y, w: w });
+        } else if (run.length) {
+          var te = (prevT + t) / 2; // Spitze am Ende
+          run.push({ x: ox + dir[0] * te, y: oy + dir[1] * te, w: 0 });
+          flush();
+        }
+        prevW = w; prevT = t;
+      }
+      flush();
+    }
+    return pathGrid(img, p, W, H, {
+      cols: n, rows: count, shapes: shapes,
+      paths: d ? [{ ci: 0, d: d, rule: 'nonzero' }] : []
+    });
+  }
+
+  function buildPattern(img, p) {
+    p = Object.assign({}, DEFAULTS, p || {});
+    if (p.pattern === 'organic') return buildOrganic(img, p);
+    if (p.pattern === 'lines') return buildLines(img, p);
+    return buildGrid(img, p);
+  }
+
+  var api = {
+    SHAPES: SHAPES,
+    SHAPE_NAMES: SHAPE_NAMES,
+    PALETTE_CMYK: PALETTE_CMYK,
+    PALETTE_RGB: PALETTE_RGB,
+    luma: luma,
+    DEFAULTS: DEFAULTS,
+    buildGrid: buildGrid,
+    buildPattern: buildPattern,
+    shapeToSvgPath: shapeToSvgPath,
+    toSVG: toSVG,
+    isGrouped: isGrouped,
+    useField: useField,
+    mergedPaths: mergedPaths,
+    orderedCells: orderedCells,
+    normColor: normColor,
+    hexToRgb: hexToRgb,
+    rgbToHex: rgbToHex
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.NIOgrid = api;
+})(this);
+
+</script>
+  <script>
+/* NIOgrid – Helfer nur für die Browser-App (ohne Illustrator):
+   PDF-Export mit exakten CMYK- und Volltonfarben, eigene Formen aus SVG, Farbfelder aus ASE/SVG.
+   Keine Abhängigkeit vom Panel; window.NIOgridWeb (bzw. module.exports in Node). */
+(function (root) {
+  'use strict';
+
+  /* ---------- SVG-Pfaddaten ----------
+     Liest beliebige Pfaddaten (absolut/relativ, M L H V C S Q T A Z) und liefert Teilpfade
+     aus kubischen Segmenten: [{ start:[x,y], segs:[[c1x,c1y,c2x,c2y,x,y], ...], closed }] */
+  function parsePath(d) {
+    var toks = String(d).match(/[a-df-z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) || [];
+    var i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, lc = null, lq = null, cur = null, out = [];
+    function num() { return parseFloat(toks[i++]); }
+    function isNum() { return i < toks.length && !/^[a-z]$/i.test(toks[i]); }
+    function begin(px, py) { cur = { start: [px, py], segs: [], closed: false }; out.push(cur); }
+    function ensure() { if (!cur) begin(x, y); }
+    function cubic(c1x, c1y, c2x, c2y, ex, ey) { ensure(); cur.segs.push([c1x, c1y, c2x, c2y, ex, ey]); x = ex; y = ey; }
+    function line(ex, ey) { cubic(x, y, ex, ey, ex, ey); }
+    while (i < toks.length) {
+      if (/^[a-z]$/i.test(toks[i])) cmd = toks[i++];
+      else if (!cmd) { i++; continue; }
+      var rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), ox = rel ? x : 0, oy = rel ? y : 0;
+      if (C === 'Z') {
+        if (cur) { cur.closed = true; x = cur.start[0]; y = cur.start[1]; cur = null; }
+        lc = lq = null;
+        continue;
+      }
+      if (!isNum()) { i++; continue; }
+      if (C === 'M') {
+        x = num() + ox; y = num() + oy; begin(x, y); sx = x; sy = y;
+        cmd = rel ? 'l' : 'L'; lc = lq = null;
+      } else if (C === 'L') { line(num() + ox, num() + oy); lc = lq = null; }
+      else if (C === 'H') { line(num() + ox, y); lc = lq = null; }
+      else if (C === 'V') { line(x, num() + oy); lc = lq = null; }
+      else if (C === 'C') {
+        var a1 = num() + ox, b1 = num() + oy, a2 = num() + ox, b2 = num() + oy, ex = num() + ox, ey = num() + oy;
+        cubic(a1, b1, a2, b2, ex, ey); lc = [a2, b2]; lq = null;
+      } else if (C === 'S') {
+        var r1x = lc ? 2 * x - lc[0] : x, r1y = lc ? 2 * y - lc[1] : y;
+        var s2x = num() + ox, s2y = num() + oy, sex = num() + ox, sey = num() + oy;
+        cubic(r1x, r1y, s2x, s2y, sex, sey); lc = [s2x, s2y]; lq = null;
+      } else if (C === 'Q' || C === 'T') {
+        var qx, qy;
+        if (C === 'Q') { qx = num() + ox; qy = num() + oy; } else { qx = lq ? 2 * x - lq[0] : x; qy = lq ? 2 * y - lq[1] : y; }
+        var qex = num() + ox, qey = num() + oy;
+        cubic(x + 2 / 3 * (qx - x), y + 2 / 3 * (qy - y), qex + 2 / 3 * (qx - qex), qey + 2 / 3 * (qy - qey), qex, qey);
+        lq = [qx, qy]; lc = null;
+      } else if (C === 'A') {
+        var rx = Math.abs(num()), ry = Math.abs(num()), rot = num(), large = num(), sweep = num(), aex = num() + ox, aey = num() + oy;
+        arcToCubics(x, y, rx, ry, rot, large, sweep, aex, aey).forEach(function (s) { cubic(s[0], s[1], s[2], s[3], s[4], s[5]); });
+        x = aex; y = aey; lc = lq = null;
+      } else { i++; }
+    }
+    void sx; void sy;
+    return out.filter(function (sp) { return sp.segs.length || sp.closed; });
+  }
+
+  // Ellipsenbogen (SVG-Endpunktform) als kubische Segmente
+  function arcToCubics(x1, y1, rx, ry, phiDeg, fa, fs, x2, y2) {
+    if (rx === 0 || ry === 0 || (x1 === x2 && y1 === y2)) return [[x1, y1, x2, y2, x2, y2]];
+    var phi = phiDeg * Math.PI / 180, cp = Math.cos(phi), sp = Math.sin(phi);
+    var dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+    var x1p = cp * dx + sp * dy, y1p = -sp * dx + cp * dy;
+    var lam = x1p * x1p / (rx * rx) + y1p * y1p / (ry * ry);
+    if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+    var num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+    var den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+    var co = Math.sqrt(Math.max(0, num / den)) * (fa == fs ? -1 : 1); // eslint-disable-line eqeqeq
+    var cxp = co * rx * y1p / ry, cyp = -co * ry * x1p / rx;
+    var cx = cp * cxp - sp * cyp + (x1 + x2) / 2, cy = sp * cxp + cp * cyp + (y1 + y2) / 2;
+    function ang(ux, uy, vx, vy) {
+      var a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+      return a;
+    }
+    var t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+    var dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+    if (!+fs && dt > 0) dt -= 2 * Math.PI; else if (+fs && dt < 0) dt += 2 * Math.PI;
+    var n = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 2) - 1e-9)), step = dt / n, k = 4 / 3 * Math.tan(step / 4), out = [];
+    function P(t, r1, r2) { // Punkt bzw. Ableitung auf der Ellipse
+      var ex = r1 * Math.cos(t), ey = r2 * Math.sin(t);
+      return [cx + cp * ex - sp * ey, cy + sp * ex + cp * ey];
+    }
+    function D(t) {
+      var ex = -rx * Math.sin(t), ey = ry * Math.cos(t);
+      return [cp * ex - sp * ey, sp * ex + cp * ey];
+    }
+    for (var q = 0; q < n; q++) {
+      var a = t1 + q * step, b = a + step, pa = P(a, rx, ry), pb = P(b, rx, ry), da = D(a), db = D(b);
+      out.push([pa[0] + k * da[0], pa[1] + k * da[1], pb[0] - k * db[0], pb[1] - k * db[1], pb[0], pb[1]]);
+    }
+    return out;
+  }
+
+  /* ---------- Eigene Form aus SVG ----------
+     Alle Pfade, Rechtecke, Kreise usw. einer SVG-Datei (z. B. aus Illustrator kopiert) werden zu einer
+     NIOgrid-Form { w, h, subpaths:[{ pts:[{a,i,o}] }] } im Einheitsquadrat. Braucht das DOM (Transformationen). */
+  function elementPathData(el) {
+    var n = el.tagName.toLowerCase(), g = function (a) { return parseFloat(el.getAttribute(a)) || 0; };
+    if (n === 'path') return el.getAttribute('d') || '';
+    if (n === 'rect') {
+      var x = g('x'), y = g('y'), w = g('width'), h = g('height'), rx = g('rx'), ry = g('ry');
+      if (!el.hasAttribute('ry')) ry = rx; if (!el.hasAttribute('rx')) rx = ry;
+      rx = Math.min(rx, w / 2); ry = Math.min(ry, h / 2);
+      if (w <= 0 || h <= 0) return '';
+      if (!rx || !ry) return 'M' + x + ' ' + y + 'H' + (x + w) + 'V' + (y + h) + 'H' + x + 'Z';
+      return 'M' + (x + rx) + ' ' + y + 'H' + (x + w - rx) + 'A' + rx + ' ' + ry + ' 0 0 1 ' + (x + w) + ' ' + (y + ry) +
+        'V' + (y + h - ry) + 'A' + rx + ' ' + ry + ' 0 0 1 ' + (x + w - rx) + ' ' + (y + h) + 'H' + (x + rx) +
+        'A' + rx + ' ' + ry + ' 0 0 1 ' + x + ' ' + (y + h - ry) + 'V' + (y + ry) + 'A' + rx + ' ' + ry + ' 0 0 1 ' + (x + rx) + ' ' + y + 'Z';
+    }
+    if (n === 'circle' || n === 'ellipse') {
+      var cx = g('cx'), cy = g('cy'), r1 = n === 'circle' ? g('r') : g('rx'), r2 = n === 'circle' ? g('r') : g('ry');
+      if (r1 <= 0 || r2 <= 0) return '';
+      return 'M' + (cx + r1) + ' ' + cy + 'A' + r1 + ' ' + r2 + ' 0 0 1 ' + cx + ' ' + (cy + r2) + 'A' + r1 + ' ' + r2 + ' 0 0 1 ' + (cx - r1) + ' ' + cy +
+        'A' + r1 + ' ' + r2 + ' 0 0 1 ' + cx + ' ' + (cy - r2) + 'A' + r1 + ' ' + r2 + ' 0 0 1 ' + (cx + r1) + ' ' + cy + 'Z';
+    }
+    if (n === 'polygon' || n === 'polyline') {
+      var pts = (el.getAttribute('points') || '').trim().split(/[\s,]+/).map(parseFloat);
+      if (pts.length < 4) return '';
+      var d = 'M' + pts[0] + ' ' + pts[1];
+      for (var k = 2; k + 1 < pts.length; k += 2) d += 'L' + pts[k] + ' ' + pts[k + 1];
+      return d + (n === 'polygon' ? 'Z' : '');
+    }
+    if (n === 'line') return 'M' + g('x1') + ' ' + g('y1') + 'L' + g('x2') + ' ' + g('y2');
+    return '';
+  }
+
+  function cubicBounds(x0, y0, s, acc) { // Kurve abtasten, genügt für die Begrenzung
+    for (var t = 0; t <= 1.0001; t += 1 / 16) {
+      var u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, e = t * t * t;
+      var px = a * x0 + b * s[0] + c * s[2] + e * s[4], py = a * y0 + b * s[1] + c * s[3] + e * s[5];
+      if (px < acc[0]) acc[0] = px; if (py < acc[1]) acc[1] = py;
+      if (px > acc[2]) acc[2] = px; if (py > acc[3]) acc[3] = py;
+    }
+  }
+
+  function svgToShape(svgText, doc) {
+    doc = doc || document;
+    var parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+    var src = parsed.querySelector('svg');
+    if (!src || parsed.querySelector('parsererror')) throw new Error('Das ist kein gültiges SVG.');
+    var host = doc.createElement('div');
+    host.style.cssText = 'position:absolute;left:-10000px;top:0;width:10px;height:10px;overflow:hidden;visibility:hidden';
+    var svg = doc.importNode(src, true);
+    host.appendChild(svg); doc.body.appendChild(host);
+    try {
+      var rootM = svg.getScreenCTM(), inv = rootM ? rootM.inverse() : null;
+      var els = svg.querySelectorAll('path,rect,circle,ellipse,polygon,polyline,line');
+      var subs = [];
+      Array.prototype.forEach.call(els, function (el) {
+        if (el.closest('defs,clipPath,mask,pattern,symbol,marker')) return;
+        var d = elementPathData(el);
+        if (!d) return;
+        var m = el.getScreenCTM && el.getScreenCTM();
+        if (m && inv) m = inv.multiply(m);
+        function T(px, py) { return m ? [m.a * px + m.c * py + m.e, m.b * px + m.d * py + m.f] : [px, py]; }
+        parsePath(d).forEach(function (sp) {
+          var st = T(sp.start[0], sp.start[1]);
+          subs.push({ start: st, segs: sp.segs.map(function (s) {
+            var c1 = T(s[0], s[1]), c2 = T(s[2], s[3]), e = T(s[4], s[5]);
+            return [c1[0], c1[1], c2[0], c2[1], e[0], e[1]];
+          }) });
+        });
+      });
+      if (!subs.length) throw new Error('Keine Pfade im SVG gefunden. Text bitte vorher in Pfade umwandeln.');
+      var acc = [Infinity, Infinity, -Infinity, -Infinity];
+      subs.forEach(function (sp) {
+        var x0 = sp.start[0], y0 = sp.start[1];
+        if (x0 < acc[0]) acc[0] = x0; if (y0 < acc[1]) acc[1] = y0; if (x0 > acc[2]) acc[2] = x0; if (y0 > acc[3]) acc[3] = y0;
+        sp.segs.forEach(function (s) { cubicBounds(x0, y0, s, acc); x0 = s[4]; y0 = s[5]; });
+      });
+      var w = acc[2] - acc[0], h = acc[3] - acc[1], mm = Math.max(w, h);
+      if (!(mm > 0)) throw new Error('Die Form hat keine Fläche.');
+      function N(px, py) { return [Math.round((px - acc[0]) / mm * 1e5) / 1e5, Math.round((py - acc[1]) / mm * 1e5) / 1e5]; }
+      var subpaths = subs.map(function (sp) {
+        var pts = [{ a: N(sp.start[0], sp.start[1]) }];
+        pts[0].i = pts[0].a; pts[0].o = pts[0].a;
+        sp.segs.forEach(function (s) {
+          pts[pts.length - 1].o = N(s[0], s[1]);
+          var a = N(s[4], s[5]);
+          pts.push({ a: a, i: N(s[2], s[3]), o: a });
+        });
+        // Endpunkt = Startpunkt: zusammenlegen (die Form ist immer geschlossen)
+        var last = pts[pts.length - 1];
+        if (pts.length > 1 && Math.abs(last.a[0] - pts[0].a[0]) < 1e-4 && Math.abs(last.a[1] - pts[0].a[1]) < 1e-4) {
+          pts[0].i = last.i; pts.pop();
+        }
+        return { pts: pts };
+      }).filter(function (sp) { return sp.pts.length >= 2; });
+      return { w: w / mm, h: h / mm, subpaths: subpaths };
+    } finally { host.remove(); }
+  }
+
+  /* ---------- Farben aus Dateien ---------- */
+  function hex2(v) { var s = Math.round(Math.max(0, Math.min(255, v))).toString(16); return s.length < 2 ? '0' + s : s; }
+  function rgbHex(r, g, b) { return '#' + hex2(r) + hex2(g) + hex2(b); }
+  function cmykToRgb(c) {
+    var k = c[3] / 100;
+    return [255 * (1 - c[0] / 100) * (1 - k), 255 * (1 - c[1] / 100) * (1 - k), 255 * (1 - c[2] / 100) * (1 - k)];
+  }
+  function labToRgb(L, a, b) {
+    var fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+    function f(t) { return t > 0.206893 ? t * t * t : (t - 16 / 116) / 7.787; }
+    var X = 0.95047 * f(fx), Y = f(fy), Z = 1.08883 * f(fz);
+    var r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z, g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z, bl = 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
+    function gm(v) { v = v > 0.0031308 ? 1.055 * Math.pow(v, 1 / 2.4) - 0.055 : 12.92 * v; return v * 255; }
+    return [gm(r), gm(g), gm(bl)];
+  }
+
+  /* Adobe Swatch Exchange (.ase), z. B. aus Illustrator: Farbfelder-Bedienfeld › Farbfeldbibliothek exportieren › ASE */
+  function parseASE(buf) {
+    var dv = new DataView(buf), p = 0, out = [];
+    function u16() { var v = dv.getUint16(p); p += 2; return v; }
+    function u32() { var v = dv.getUint32(p); p += 4; return v; }
+    if (buf.byteLength < 12 || String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'ASEF') {
+      throw new Error('Keine gültige ASE-Datei.');
+    }
+    p = 8;
+    var n = u32();
+    for (var b = 0; b < n && p + 6 <= buf.byteLength; b++) {
+      var type = u16(), len = u32(), end = p + len;
+      if (type === 0x0001) {
+        var nl = u16(), name = '';
+        for (var k = 0; k < nl; k++) { var ch = u16(); if (ch) name += String.fromCharCode(ch); }
+        var model = String.fromCharCode(dv.getUint8(p), dv.getUint8(p + 1), dv.getUint8(p + 2), dv.getUint8(p + 3)).trim();
+        p += 4;
+        var cnt = { CMYK: 4, RGB: 3, LAB: 3, Gray: 1 }[model] || 0, v = [];
+        for (var q = 0; q < cnt; q++) { v.push(dv.getFloat32(p)); p += 4; }
+        var kind = u16(), col = null;
+        if (model === 'CMYK') {
+          var cm = v.map(function (x) { return Math.round(x * 1000) / 10; });
+          var rr = cmykToRgb(cm);
+          col = { name: name, hex: rgbHex(rr[0], rr[1], rr[2]), cmyk: cm };
+        } else if (model === 'RGB') {
+          col = { name: name, hex: rgbHex(v[0] * 255, v[1] * 255, v[2] * 255), cmyk: null };
+        } else if (model === 'Gray') {
+          col = { name: name, hex: rgbHex(v[0] * 255, v[0] * 255, v[0] * 255), cmyk: [0, 0, 0, Math.round((1 - v[0]) * 1000) / 10] };
+        } else if (model === 'LAB') {
+          var lr = labToRgb(v[0] * 100, v[1], v[2]);
+          col = { name: name, hex: rgbHex(lr[0], lr[1], lr[2]), cmyk: null };
+        }
+        if (col) {
+          if (kind === 1 && name) { col.spot = name; col.tint = 100; }
+          if (!col.name) col.name = col.hex;
+          out.push(col);
+        }
+      }
+      p = end;
+    }
+    return out;
+  }
+
+  /* Füllfarben aus SVG-Code (z. B. in Illustrator kopierte Farbfelder-Rechtecke) */
+  function colorsFromSVG(text) {
+    var seen = {}, out = [];
+    var re = /(?:fill|stop-color|stroke)\s*[:=]\s*["']?\s*(#[0-9a-f]{6}|#[0-9a-f]{3}|rgb\([^)]*\))/gi, m;
+    while ((m = re.exec(text))) {
+      var c = m[1].toLowerCase(), hex;
+      if (c[0] === '#') hex = c.length === 4 ? '#' + c[1] + c[1] + c[2] + c[2] + c[3] + c[3] : c;
+      else { var v = c.match(/[\d.]+%?/g).map(function (x) { return /%$/.test(x) ? parseFloat(x) * 2.55 : parseFloat(x); }); hex = rgbHex(v[0], v[1], v[2]); }
+      if (seen[hex]) continue;
+      seen[hex] = 1;
+      out.push({ name: hex, hex: hex, cmyk: null });
+    }
+    return out;
+  }
+
+  /* ---------- PDF ----------
+     Vektor-PDF 1.4 mit exakten Farben: CMYK als DeviceCMYK, Volltonfarben als Separation (werden in
+     Illustrator zu Volltonfarbfeldern), sonst RGB. Gleiche Formen und Reihenfolge wie toSVG. */
+  function f(v) { var r = Math.round(v * 100) / 100; return (r === 0 ? 0 : r).toString(); }
+
+  function pathOps(d) { // SVG-Pfaddaten -> PDF-Pfadoperatoren
+    var o = [];
+    parsePath(d).forEach(function (sp) {
+      o.push(f(sp.start[0]) + ' ' + f(sp.start[1]) + ' m');
+      var x = sp.start[0], y = sp.start[1];
+      sp.segs.forEach(function (s) {
+        if (s[0] === x && s[1] === y && s[2] === s[4] && s[3] === s[5]) o.push(f(s[4]) + ' ' + f(s[5]) + ' l');
+        else o.push(f(s[0]) + ' ' + f(s[1]) + ' ' + f(s[2]) + ' ' + f(s[3]) + ' ' + f(s[4]) + ' ' + f(s[5]) + ' c');
+        x = s[4]; y = s[5];
+      });
+      if (sp.closed) o.push('h');
+    });
+    return o.join('\n');
+  }
+
+  function pdfName(s) {
+    return '/' + String(s).replace(/[^!-~]|[#()<>[\]{}/%]/g, function (c) {
+      var code = c.charCodeAt(0);
+      if (code > 255) return '_';
+      return '#' + (code < 16 ? '0' : '') + code.toString(16);
+    });
+  }
+
+  function hexRgb01(hex) {
+    var h = String(hex).replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16) / 255; });
+  }
+
+  // Farbverwaltung: liefert für jede Farbe den Operator für Fläche bzw. Kontur
+  function colorTable() {
+    var spots = [], spotIdx = {};
+    function op(c, stroke) {
+      c = c || {};
+      if (c.spot) {
+        var key = c.spot;
+        if (spotIdx[key] === undefined) {
+          var t = (c.tint === undefined || c.tint === null ? 100 : +c.tint) / 100, alt;
+          if (c.cmyk) alt = { space: 'DeviceCMYK', zero: '[0 0 0 0]', one: '[' + c.cmyk.map(function (x) { return f(x / 100); }).join(' ') + ']' };
+          else {
+            var rgb = hexRgb01(c.hex).map(function (x) { return t > 0 ? Math.max(0, Math.min(1, 1 - (1 - x) / t)) : x; });
+            alt = { space: 'DeviceRGB', zero: '[1 1 1]', one: '[' + rgb.map(f).join(' ') + ']' };
+          }
+          spotIdx[key] = spots.length;
+          spots.push({ name: c.spot, alt: alt });
+        }
+        var tint = (c.tint === undefined || c.tint === null ? 100 : +c.tint) / 100;
+        return '/CS' + spotIdx[key] + (stroke ? ' CS ' : ' cs ') + f(tint) + (stroke ? ' SCN' : ' scn');
+      }
+      if (c.cmyk) return c.cmyk.map(function (x) { return f(x / 100); }).join(' ') + (stroke ? ' K' : ' k');
+      return hexRgb01(c.hex).map(function (x) { return f(x); }).join(' ') + (stroke ? ' RG' : ' rg');
+    }
+    return { op: op, spots: spots };
+  }
+
+  function pdfContent(grid, shape, p, NG) {
+    var ct = colorTable(), out = [];
+    var W = grid.W, H = grid.H;
+    out.push('1 0 0 -1 0 ' + f(H) + ' cm'); // y nach unten wie im SVG
+    if (p.background) {
+      out.push(ct.op(NG.normColor(p.bgColor)) + '\n0 0 ' + f(W) + ' ' + f(H) + ' re f');
+    }
+    var rule = shape.subpaths.length > 1 ? 'f*' : 'f';
+    if (grid.kind === 'paths') {
+      grid.paths.forEach(function (pa) {
+        var col = grid.colors[pa.ci];
+        out.push('q');
+        if (grid.stroke > 0) {
+          out.push(ct.op(col, true) + '\n' + f(grid.stroke) + ' w 1 J 1 j\n' + pathOps(pa.d) + '\nS');
+        } else {
+          out.push(ct.op(col) + '\n' + pathOps(pa.d) + '\n' + (pa.rule === 'evenodd' ? 'f*' : 'f'));
+        }
+        out.push('Q');
+      });
+    } else if (NG.useField(grid, p)) {
+      NG.mergedPaths(grid).forEach(function (d, ci) {
+        if (!d) return;
+        out.push('q\n' + ct.op(grid.colors[ci]) + '\n' + pathOps(d) + '\nf\nQ');
+      });
+    } else {
+      // Form einmal zerlegen, pro Zelle nur verschieben und skalieren
+      var unit = parsePath(NG.shapeToSvgPath(shape, 0, 0, 1));
+      var cellOps = function (c) {
+        var s = c.s, o = [];
+        unit.forEach(function (sp) {
+          o.push(f(c.x + sp.start[0] * s) + ' ' + f(c.y + sp.start[1] * s) + ' m');
+          var px = sp.start[0], py = sp.start[1];
+          sp.segs.forEach(function (g) {
+            if (g[0] === px && g[1] === py && g[2] === g[4] && g[3] === g[5]) o.push(f(c.x + g[4] * s) + ' ' + f(c.y + g[5] * s) + ' l');
+            else o.push(f(c.x + g[0] * s) + ' ' + f(c.y + g[1] * s) + ' ' + f(c.x + g[2] * s) + ' ' + f(c.y + g[3] * s) + ' ' + f(c.x + g[4] * s) + ' ' + f(c.y + g[5] * s) + ' c');
+            px = g[4]; py = g[5];
+          });
+          if (sp.closed) o.push('h');
+        });
+        return o.join('\n');
+      };
+      if (NG.isGrouped(grid, p)) {
+        var by = grid.colors.map(function () { return []; });
+        grid.cells.forEach(function (c) { by[c.ci].push(c); });
+        by.forEach(function (list, ci) {
+          if (!list.length) return;
+          out.push('q\n' + ct.op(grid.colors[ci]));
+          // jede Form als eigener Pfad (in Illustrator einzeln auswählbar)
+          list.forEach(function (c) { out.push(cellOps(c) + '\n' + rule); });
+          out.push('Q');
+        });
+      } else {
+        var last = -1;
+        grid.cells.forEach(function (c) {
+          if (c.ci !== last) { out.push(ct.op(grid.colors[c.ci])); last = c.ci; }
+          out.push(cellOps(c) + '\n' + rule);
+        });
+      }
+    }
+    return { content: out.join('\n') + '\n', spots: ct.spots };
+  }
+
+  function pdfString(s) { // Textstring für das Info-Wörterbuch (UTF-16BE mit BOM)
+    var h = 'FEFF';
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i).toString(16).toUpperCase(); h += ('0000' + c).slice(-4); }
+    return '<' + h + '>';
+  }
+
+  function latin1Bytes(str) {
+    var b = new Uint8Array(str.length);
+    for (var i = 0; i < str.length; i++) b[i] = str.charCodeAt(i) & 255;
+    return b;
+  }
+
+  function deflate(bytes) {
+    if (typeof CompressionStream === 'undefined') return Promise.resolve(null);
+    try {
+      var cs = new CompressionStream('deflate');
+      var stream = new Blob([bytes]).stream().pipeThrough(cs);
+      return new Response(stream).arrayBuffer().then(function (ab) { return new Uint8Array(ab); }, function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+
+  /* Liefert Promise<Uint8Array> mit der PDF-Datei */
+  function toPDF(grid, shape, p, NG, title) {
+    NG = NG || root.NIOgrid;
+    var pc = pdfContent(grid, shape, p, NG);
+    var raw = latin1Bytes(pc.content);
+    return deflate(raw).then(function (z) {
+      var parts = [], offsets = [], len = 0;
+      function add(x) { var b = typeof x === 'string' ? latin1Bytes(x) : x; parts.push(b); len += b.length; }
+      function obj(n, body) { offsets[n] = len; add(n + ' 0 obj\n'); body.forEach(add); add('\nendobj\n'); }
+      add('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
+      var cs = pc.spots.map(function (s, i) {
+        return '/CS' + i + ' [/Separation ' + pdfName(s.name) + ' /' + s.alt.space +
+          ' << /FunctionType 2 /Domain [0 1] /C0 ' + s.alt.zero + ' /C1 ' + s.alt.one + ' /N 1 >>]';
+      }).join(' ');
+      var W = f(grid.W), H = f(grid.H);
+      obj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
+      obj(2, ['<< /Type /Pages /Kids [3 0 R] /Count 1 >>']);
+      obj(3, ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /TrimBox [0 0 ' + W + ' ' + H + ']' +
+        ' /Resources << ' + (cs ? '/ColorSpace << ' + cs + ' >> ' : '') + '>> /Contents 4 0 R >>']);
+      var data = z || raw;
+      obj(4, ['<< /Length ' + data.length + (z ? ' /Filter /FlateDecode' : '') + ' >>\nstream\n', data, '\nendstream']);
+      obj(5, ['<< /Producer ' + pdfString('NIOgrid Web') + ' /Title ' + pdfString(title || 'NIOgrid') + ' >>']);
+      var xref = len;
+      var x = 'xref\n0 6\n0000000000 65535 f \n';
+      for (var n = 1; n <= 5; n++) x += ('0000000000' + offsets[n]).slice(-10) + ' 00000 n \n';
+      add(x + 'trailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+      var outB = new Uint8Array(len), o = 0;
+      parts.forEach(function (b) { outB.set(b, o); o += b.length; });
+      return outB;
+    });
+  }
+
+  var api = {
+    parsePath: parsePath,
+    svgToShape: svgToShape,
+    parseASE: parseASE,
+    colorsFromSVG: colorsFromSVG,
+    toPDF: toPDF,
+    pdfContent: pdfContent
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.NIOgridWeb = api;
+})(this);
+
+</script>
+  <script>
+/* NIOgrid – Panel-Logik (Illustrator-CEP-Panel oder normaler Browser) */
+(function () {
+  'use strict';
+
+  var NG = window.NIOgrid;
+  var WEB = window.NIOgridWeb;
+  var IN_AI = !!(window.__adobe_cep__);
+  var VERSION = '1.7.0';
+  var SPACE_KEY = 'niogrid.space';
+  var STORE_KEY = 'niogrid.v1';
+  var UI_KEY = 'niogrid.ui';
+  var BUILTIN = ['circle', 'square', 'diamond', 'cross'];
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- Zustand ---------- */
+  var params = loadParams();
+  var work = null;            // { width, height, data } verkleinertes Bild
+  var imageInfo = null;       // { name, source: 'file'|'selection'|'raster', bounds, cacheFile }
+  var bound = null;           // ausgewähltes, früher gezeichnetes Raster: { id, target, live }
+  var lastDrawn = null;       // zuletzt gezeichnet: { id, target } (nicht erneut laden)
+  var lastGrid = null;
+  var live = { on: false, busy: false, dirty: false, timer: null, target: undefined };
+  var docSpace = 'CMYK';      // Farbmodus des aktiven Illustrator-Dokuments (Browser: frei wählbar)
+  if (!IN_AI) { try { docSpace = localStorage.getItem(SPACE_KEY) === 'RGB' ? 'RGB' : 'CMYK'; } catch (e) { /* Standard */ } }
+  var editing = null;         // aktives Farbfeld: {kind:'palette', index} | {kind:'single'} | {kind:'bg'}
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function loadParams() {
+    var p = clone(NG.DEFAULTS);
+    try {
+      var saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (saved) Object.keys(saved).forEach(function (k) { p[k] = saved[k]; });
+    } catch (e) { /* ignorieren */ }
+    if (!p.placement) p.placement = 'auto';
+    if (!p.customShapes) p.customShapes = [];
+    if (!findShape(p, p.shape)) p.shape = 'circle';
+    p.bgColor = NG.normColor(p.bgColor);
+    p.singleColor = NG.normColor(p.singleColor);
+    delete p.method;
+    if (p.unite !== undefined) { if (p.unite) p.merge = true; delete p.unite; }
+    return p;
+  }
+  function saveParams() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(params)); } catch (e) { /* voll o. ä. */ }
+  }
+
+  function findShape(p, key) {
+    if (NG.SHAPES[key]) return NG.SHAPES[key];
+    var list = p.customShapes || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === key) return list[i].shape;
+    return null;
+  }
+  function currentShape() { return findShape(params, params.shape) || NG.SHAPES.circle; }
+
+  /* ---------- Illustrator-Verbindung ---------- */
+  function evalJSX(code) {
+    return new Promise(function (resolve) {
+      window.__adobe_cep__.evalScript(code, function (res) {
+        if (!res || res === 'EvalScript error.') {
+          resolve({ ok: false, error: 'Skriptfehler in Illustrator (' + res + ')' });
+          return;
+        }
+        try { resolve(JSON.parse(res)); } catch (e) { resolve({ ok: false, error: String(res) }); }
+      });
+    });
+  }
+
+  function applyHostSkin() {
+    try {
+      var env = JSON.parse(window.__adobe_cep__.getHostEnvironment());
+      var c = env.appSkinInfo.panelBackgroundColor.color;
+      var r = Math.round(c.red), g = Math.round(c.green), b = Math.round(c.blue);
+      var st = document.documentElement.style;
+      var tone = function (d) { // Grauton relativ zur Bedienfeldfarbe
+        return 'rgb(' + [r, g, b].map(function (v) { return Math.max(0, Math.min(255, Math.round(v + d))); }).join(',') + ')';
+      };
+      var light = (r + g + b) / 3 > 140;
+      st.setProperty('--bg', tone(0));
+      if (light) {
+        st.setProperty('--head', tone(-14)); st.setProperty('--field', '#ffffff'); st.setProperty('--btn', tone(-10));
+        st.setProperty('--btn-hover', tone(-20)); st.setProperty('--line', tone(-28)); st.setProperty('--edge', tone(-60));
+        st.setProperty('--text', '#1d1d1d'); st.setProperty('--muted', '#555'); st.setProperty('--track', tone(-90));
+      } else {
+        st.setProperty('--head', tone(-9)); st.setProperty('--field', tone(-28)); st.setProperty('--btn', tone(14));
+        st.setProperty('--btn-hover', tone(24)); st.setProperty('--line', tone(-12)); st.setProperty('--edge', tone(30));
+        st.setProperty('--text', (r + g + b) / 3 > 70 ? '#f0f0f0' : '#d6d6d6'); st.setProperty('--muted', tone(75));
+        st.setProperty('--track', tone(60));
+      }
+    } catch (e) { /* Standardfarben */ }
+  }
+
+  function refreshDocInfo() {
+    if (!IN_AI) return Promise.resolve();
+    return evalJSX('ngDocInfo()').then(function (res) {
+      if (!res.ok) return;
+      if (res.data.space !== docSpace) {
+        docSpace = res.data.space;
+        if (editing) buildEditor();
+      }
+    });
+  }
+
+  /* ---------- Status ---------- */
+  function status(msg, kind) {
+    var el = $('status');
+    el.textContent = msg || '';
+    el.className = kind || '';
+  }
+  function fmt(n) { return n.toLocaleString('de-DE'); }
+  function secs(t0) { return ((Date.now() - t0) / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+
+  /* ---------- Farben ---------- */
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  // Näherung für die Anzeige, solange Illustrator noch nicht genau umgerechnet hat
+  function cmykToRgbNaive(c) {
+    var k = c[3] / 100;
+    return [255 * (1 - c[0] / 100) * (1 - k), 255 * (1 - c[1] / 100) * (1 - k), 255 * (1 - c[2] / 100) * (1 - k)];
+  }
+  function rgbToCmykNaive(rgb) {
+    var r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
+    var k = 1 - Math.max(r, g, b);
+    if (k >= 1) return [0, 0, 0, 100];
+    return [(1 - r - k) / (1 - k) * 100, (1 - g - k) / (1 - k) * 100, (1 - b - k) / (1 - k) * 100, k * 100].map(Math.round);
+  }
+  function hexOf(rgb) { return NG.rgbToHex(clamp(rgb[0], 0, 255), clamp(rgb[1], 0, 255), clamp(rgb[2], 0, 255)); }
+  function rgbOf(col) { return NG.hexToRgb(col.hex); }
+
+  function cmykName(c) { return 'C=' + Math.round(c[0]) + ' M=' + Math.round(c[1]) + ' Y=' + Math.round(c[2]) + ' K=' + Math.round(c[3]); }
+  function rgbName(c) { return 'R=' + Math.round(c[0]) + ' G=' + Math.round(c[1]) + ' B=' + Math.round(c[2]); }
+
+  // Farbe aus Illustrator (ngColorOut) in Panel-Farbe umwandeln
+  function fromAI(c) {
+    var col = { name: c.name, hex: hexOf(c.rgb), cmyk: c.cmyk || null };
+    if (c.spot) { col.spot = c.spot; col.tint = c.tint; }
+    if (!col.name) col.name = col.cmyk ? cmykName(col.cmyk) : rgbName(c.rgb);
+    return col;
+  }
+
+  // Anzeigefarben mit den Farbeinstellungen von Illustrator genau umrechnen
+  var refineTimer = null;
+  function refineColors(list) {
+    if (!IN_AI) return;
+    list = list.filter(function (c) { return c && c.cmyk && !c.spot; });
+    if (!list.length) return;
+    evalJSX('ngConvertColors(' + JSON.stringify(list.map(function (c) { return { cmyk: c.cmyk }; })) + ')').then(function (res) {
+      if (!res.ok) return;
+      res.data.forEach(function (r, i) { list[i].hex = hexOf(r.rgb); });
+      buildSlots(); if (editing) updateEditorDisplay();
+      changed();
+    });
+  }
+  function refineSoon(col) {
+    clearTimeout(refineTimer);
+    refineTimer = setTimeout(function () { refineColors([col]); }, 200);
+  }
+  function allColors() { return params.palette.concat([params.singleColor, params.bgColor]); }
+
+  function slotColor(slot) {
+    if (!slot) return null;
+    if (slot.kind === 'palette') return params.palette[slot.index];
+    if (slot.kind === 'single') return params.singleColor;
+    return params.bgColor;
+  }
+  function setSlotColor(slot, col) {
+    if (slot.kind === 'palette') params.palette[slot.index] = col;
+    else if (slot.kind === 'single') params.singleColor = col;
+    else params.bgColor = col;
+  }
+  function sameSlot(a, b) { return a && b && a.kind === b.kind && (a.kind !== 'palette' || a.index === b.index); }
+
+  function makeChip(col, slot) {
+    var chip = document.createElement('span');
+    chip.className = 'chip' + (col.spot ? ' spot' : '') + (sameSlot(editing, slot) ? ' active' : '');
+    chip.style.background = col.hex;
+    chip.title = col.name + (col.spot ? ' (Volltonfarbe, ' + col.tint + ' %)' : col.cmyk ? ' (CMYK)' : ' (RGB)');
+    chip.addEventListener('click', function () {
+      if (suppressClick) return; // war ein Ziehen, kein Klick
+      if (sameSlot(editing, slot)) { closeEditor(); return; }
+      editing = slot;
+      buildSlots();
+      buildEditor();
+    });
+    return chip;
+  }
+
+  // Palette immer von dunkel nach hell (unten -> oben im Ebenen-Modus); das gerade bearbeitete Feld bleibt markiert
+  /* Palette per Ziehen umsortieren (Maus-Ereignisse, zuverlässiger als HTML-Drag-and-drop in CEP).
+     Die Reihenfolge ist die Stapelung im Ebenen-Modus: erste Farbe unten, letzte oben. */
+  var drag = null, suppressClick = false;
+  function dropIndex(x, y) {
+    var items = Array.prototype.slice.call($('palette').children), best = -1, bd = Infinity, after = false;
+    items.forEach(function (el, k) {
+      if (k === drag.from) return;
+      var r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      var d = (x - cx) * (x - cx) + (y - cy) * (y - cy) * 4;
+      if (d < bd) { bd = d; best = k; after = x > cx; }
+    });
+    if (best < 0) return { to: drag.from, el: null, after: false };
+    var to = best + (after ? 1 : 0);
+    if (to > drag.from) to--;
+    return { to: to, el: items[best], after: after };
+  }
+  function clearDropMarks() {
+    Array.prototype.forEach.call($('palette').children, function (el) { el.classList.remove('drop-before', 'drop-after'); });
+  }
+  document.addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.active && dx * dx + dy * dy > 16) { drag.active = true; drag.el.classList.add('dragging'); }
+    if (!drag.active) return;
+    drag.el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    clearDropMarks();
+    var t = dropIndex(e.clientX, e.clientY);
+    if (t.el) t.el.classList.add(t.after ? 'drop-after' : 'drop-before');
+  });
+  document.addEventListener('mouseup', function (e) {
+    if (!drag) return;
+    var d = drag;
+    if (!d.active) { drag = null; return; }
+    suppressClick = true; setTimeout(function () { suppressClick = false; }, 0);
+    var to = dropIndex(e.clientX, e.clientY);
+    drag = null;
+    clearDropMarks();
+    d.el.classList.remove('dragging'); d.el.style.transform = '';
+    if (to.to === d.from) return;
+    var cur = editing && editing.kind === 'palette' ? params.palette[editing.index] : null;
+    var col = params.palette.splice(d.from, 1)[0];
+    params.palette.splice(to.to, 0, col);
+    if (cur) editing.index = params.palette.indexOf(cur);
+    buildSlots(); if (editing) buildEditor();
+    changed();
+  });
+  function defaultPalette() {
+    return clone(docSpace === 'RGB' ? NG.PALETTE_RGB : NG.PALETTE_CMYK);
+  }
+
+  function buildSlots() {
+    // Palette
+    var box = $('palette');
+    box.innerHTML = '';
+    params.palette.forEach(function (c, i) {
+      var sw = document.createElement('div');
+      sw.className = 'swatch';
+      sw.title = c.name + ' – ziehen zum Umsortieren';
+      sw.addEventListener('mousedown', function (e) {
+        if (e.button !== 0 || e.target.classList.contains('del')) return;
+        e.preventDefault();
+        drag = { from: i, x: e.clientX, y: e.clientY, el: sw, active: false };
+      });
+      var slot = { kind: 'palette', index: i };
+      sw.appendChild(makeChip(c, slot));
+      var name = document.createElement('div');
+      name.className = 'name'; name.textContent = c.name;
+      var del = document.createElement('button');
+      del.className = 'del'; del.textContent = '×'; del.title = 'Farbe entfernen';
+      del.addEventListener('click', function () {
+        if (params.palette.length <= 1) return;
+        params.palette.splice(i, 1);
+        if (editing && editing.kind === 'palette') closeEditor();
+        buildSlots(); changed();
+      });
+      sw.appendChild(name); sw.appendChild(del);
+      box.appendChild(sw);
+    });
+    // Einzelfarbe und Hintergrund
+    [['singleSlot', { kind: 'single' }, params.singleColor], ['bgSlot', { kind: 'bg' }, params.bgColor]].forEach(function (e) {
+      var el = $(e[0]);
+      el.innerHTML = '';
+      el.appendChild(makeChip(e[2], e[1]));
+      var n = document.createElement('span');
+      n.className = 'name'; n.textContent = e[2].name;
+      el.appendChild(n);
+    });
+  }
+
+  /* Regler wie im Farbe-Bedienfeld von Illustrator */
+  var CH = {
+    CMYK: [['C', 100, '%'], ['M', 100, '%'], ['Y', 100, '%'], ['K', 100, '%']],
+    RGB: [['R', 255, ''], ['G', 255, ''], ['B', 255, '']],
+    SPOT: [['T', 100, '%']]
+  };
+
+  function editorModel(col) { return col.spot ? 'SPOT' : docSpace; }
+
+  function editorValues(col, model) {
+    if (model === 'SPOT') return [col.tint === undefined ? 100 : col.tint];
+    if (model === 'CMYK') return col.cmyk ? col.cmyk.slice() : rgbToCmykNaive(rgbOf(col));
+    return rgbOf(col);
+  }
+
+  function previewRgb(model, v, col) {
+    if (model === 'CMYK') return cmykToRgbNaive(v);
+    if (model === 'RGB') return v;
+    var base = col.cmyk ? cmykToRgbNaive(col.cmyk) : rgbOf(col);
+    var t = v[0] / 100;
+    return base.map(function (x) { return 255 - (255 - x) * t; });
+  }
+
+  function buildEditor() {
+    var col = slotColor(editing);
+    if (!col) { closeEditor(); return; }
+    var ed = $('colorEditor');
+    ed.hidden = false;
+    var model = editorModel(col);
+    var vals = editorValues(col, model);
+    var box = $('edSliders');
+    box.innerHTML = '';
+    var inputs = [];
+    CH[model].forEach(function (ch, i) {
+      var row = document.createElement('div');
+      row.className = 'chan';
+      row.innerHTML = '<b>' + (model === 'SPOT' ? 'T' : ch[0]) + '</b>';
+      var r = document.createElement('input');
+      r.type = 'range'; r.min = 0; r.max = ch[1]; r.step = model === 'RGB' ? 1 : 0.5; r.value = vals[i];
+      var n = document.createElement('input');
+      n.type = 'number'; n.className = 'val'; n.min = 0; n.max = ch[1]; n.step = 1;
+      n.value = Math.round(vals[i] * 10) / 10;
+      var u = document.createElement('span'); u.className = 'unit'; u.textContent = ch[2];
+      row.appendChild(r); row.appendChild(n); row.appendChild(u);
+      box.appendChild(row);
+      inputs.push({ r: r, n: n, max: ch[1] });
+      r.addEventListener('input', function () { n.value = Math.round(r.value * 10) / 10; apply(); });
+      n.addEventListener('change', function () { r.value = clamp(+n.value || 0, 0, ch[1]); n.value = r.value; apply(); });
+    });
+
+    function current() { return inputs.map(function (x) { return +x.r.value; }); }
+
+    function paintTracks() {
+      var v = current();
+      inputs.forEach(function (x, i) {
+        var a = v.slice(), b = v.slice();
+        a[i] = 0; b[i] = x.max;
+        x.r.style.background = 'linear-gradient(to right,' + hexOf(previewRgb(model, a, col)) + ',' + hexOf(previewRgb(model, b, col)) + ')';
+      });
+    }
+
+    function apply() {
+      var v = current();
+      var c = slotColor(editing);
+      var nc;
+      if (model === 'SPOT') {
+        nc = Object.assign({}, c, { tint: v[0] });
+        nc.hex = hexOf(previewRgb(model, v, c));
+        nc.name = c.spot + (v[0] < 100 ? ' ' + Math.round(v[0]) + ' %' : '');
+      } else if (model === 'CMYK') {
+        nc = { name: cmykName(v), cmyk: v.map(function (x) { return Math.round(x * 10) / 10; }), hex: hexOf(cmykToRgbNaive(v)) };
+      } else {
+        nc = { name: rgbName(v), cmyk: null, hex: hexOf(v) };
+      }
+      setSlotColor(editing, nc);
+      paintTracks();
+      updateEditorDisplay();
+      buildSlots();
+      if (model === 'CMYK') refineSoon(nc);
+      changed();
+    }
+
+    paintTracks();
+    $('edModel').textContent = model === 'SPOT' ? 'Volltonfarbe – Tonwert' : model + (IN_AI ? ' (wie Dokument)' : '');
+    updateEditorDisplay();
+    if (!IN_AI) {
+      $('edSpot').checked = !!col.spot;
+      $('edSpotName').value = col.spot || '';
+    }
+  }
+
+  function updateEditorDisplay() {
+    var col = slotColor(editing);
+    if (!col) return;
+    if (!IN_AI && document.activeElement !== $('edHex')) $('edHex').value = col.hex;
+    $('edSwatch').style.background = col.hex;
+    $('edSwatch').className = 'chip' + (col.spot ? ' spot' : '');
+    $('edName').textContent = (editing.kind === 'bg' ? 'Hintergrund: ' : editing.kind === 'single' ? 'Farbe: ' : '') + col.name;
+  }
+
+  function closeEditor() {
+    editing = null;
+    $('colorEditor').hidden = true;
+    buildSlots();
+  }
+
+  function importColors() {
+    evalJSX('ngGetIllustratorColors()').then(function (res) {
+      if (!res.ok) { status(res.error, 'error'); return; }
+      var d = res.data, list = d.swatches.length ? d.swatches : (d.fill ? [d.fill] : []);
+      if (!list.length) {
+        status('Keine Farbe gefunden. Im Farbfelder-Bedienfeld Farben auswählen oder im Farbe-Bedienfeld eine Flächenfarbe einstellen.', 'error');
+        return;
+      }
+      list.forEach(function (c) { params.palette.push(fromAI(c)); });
+      buildSlots(); changed();
+      status(list.length + (list.length === 1 ? ' Farbe' : ' Farben') + ' übernommen' +
+        (d.swatches.length ? ' (Farbfelder)' : ' (aktuelle Flächenfarbe)') +
+        (d.skipped ? ', ' + d.skipped + ' Verläufe/Muster übersprungen' : '') + '.', 'ok');
+    });
+  }
+
+  function editorFromAI() {
+    evalJSX('ngGetIllustratorColors()').then(function (res) {
+      if (!res.ok) { status(res.error, 'error'); return; }
+      var c = res.data.swatches[0] || res.data.fill;
+      if (!c) { status('Keine Farbe in Illustrator ausgewählt.', 'error'); return; }
+      setSlotColor(editing, fromAI(c));
+      buildSlots(); buildEditor(); changed();
+    });
+  }
+
+  /* ---------- Browser: Farbe per Hex, Volltonfarbe, Farbfelder aus Datei ---------- */
+  function setupWebEditor() {
+    $('edHex').addEventListener('change', function () {
+      var v = this.value.trim().replace(/^#?/, '#');
+      if (/^#[0-9a-f]{3}$/i.test(v)) v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+      var c = slotColor(editing);
+      if (!c || !/^#[0-9a-f]{6}$/i.test(v)) { if (c) this.value = c.hex; return; }
+      v = v.toLowerCase();
+      var rgb = NG.hexToRgb(v), nc;
+      if (c.spot) nc = Object.assign({}, c, { hex: v, cmyk: rgbToCmykNaive(rgb), tint: 100, name: c.spot });
+      else if (docSpace === 'CMYK') { var cm = rgbToCmykNaive(rgb); nc = { name: cmykName(cm), cmyk: cm, hex: hexOf(cmykToRgbNaive(cm)) }; }
+      else nc = { name: rgbName(rgb), cmyk: null, hex: v };
+      setSlotColor(editing, nc);
+      buildSlots(); buildEditor(); changed();
+    });
+    function applySpot() {
+      var c = slotColor(editing);
+      if (!c) return;
+      var on = $('edSpot').checked, name = $('edSpotName').value.trim();
+      var nc;
+      if (on) {
+        if (!name) name = c.spot || 'Volltonfarbe ' + (params.palette.filter(function (x) { return x.spot; }).length + 1);
+        var base = c.cmyk || rgbToCmykNaive(rgbOf(c));
+        nc = { name: name, spot: name, tint: c.spot ? c.tint : 100, cmyk: base, hex: c.spot ? c.hex : hexOf(cmykToRgbNaive(base)) };
+        if (!c.spot) nc.hex = hexOf(cmykToRgbNaive(base));
+      } else {
+        var cm2 = c.cmyk || rgbToCmykNaive(rgbOf(c));
+        var full = c.spot && c.tint < 100 ? cm2.map(function (x) { return Math.round(x * c.tint) / 100; }) : cm2;
+        nc = docSpace === 'RGB' ? { name: rgbName(rgbOf(c)), cmyk: null, hex: c.hex } : { name: cmykName(full), cmyk: full, hex: hexOf(cmykToRgbNaive(full)) };
+      }
+      setSlotColor(editing, nc);
+      buildSlots(); buildEditor(); changed();
+    }
+    $('edSpot').addEventListener('change', applySpot);
+    $('edSpotName').addEventListener('change', function () { if ($('edSpot').checked || this.value.trim()) { $('edSpot').checked = true; applySpot(); } });
+    $('edSpotName').addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
+
+    $('colorFile').addEventListener('change', function () {
+      var file = this.files[0];
+      this.value = '';
+      if (!file) return;
+      var isAse = /\.ase$/i.test(file.name);
+      var r = new FileReader();
+      r.onload = function () {
+        try {
+          var list = isAse ? WEB.parseASE(r.result) : WEB.colorsFromSVG(String(r.result));
+          addImportedColors(list, file.name);
+        } catch (e) { status(e.message, 'error'); }
+      };
+      if (isAse) r.readAsArrayBuffer(file); else r.readAsText(file);
+    });
+  }
+
+  function addImportedColors(list, from) {
+    if (!list.length) { status('Keine Farben gefunden in ' + from + '.', 'error'); return; }
+    list.forEach(function (c) { params.palette.push(c); });
+    buildSlots(); changed();
+    var spots = list.filter(function (c) { return c.spot; }).length;
+    status(list.length + (list.length === 1 ? ' Farbe' : ' Farben') + ' übernommen aus ' + from +
+      (spots ? ' (' + spots + ' Volltonfarben)' : '') + '.', 'ok');
+  }
+
+  /* ---------- Bedienelemente ---------- */
+  function slider(container, key, label, min, max, step, opts) {
+    opts = opts || {};
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = '<label>' + label + '</label>';
+    var range = document.createElement('input');
+    range.type = 'range'; range.min = min; range.max = max; range.step = step;
+    var num = document.createElement('input');
+    var hi = opts.numMax || max;
+    num.type = 'number'; num.className = 'val'; num.min = min; num.max = hi; num.step = step;
+    // Werte immer auf den erlaubten Bereich begrenzen (auch alte, gespeicherte Tippfehler wie 200150)
+    function clamp(v) { return Math.max(min, Math.min(hi, v)); }
+    var start = parseFloat(params[key]);
+    params[key] = isNaN(start) ? clamp(NG.DEFAULTS[key] !== undefined ? NG.DEFAULTS[key] : min) : clamp(start);
+    range.value = params[key]; num.value = params[key];
+    var typeTimer = null;
+    function update(v, delay) {
+      v = parseFloat(v);
+      if (isNaN(v)) { num.value = params[key]; return; }
+      v = clamp(v);
+      params[key] = v;
+      range.value = v;
+      if (document.activeElement !== num || delay === undefined) num.value = v;
+      if (delay) changedSoon(delay); else changed();
+    }
+    // Ziehen: erst rechnen, wenn der Regler kurz stillsteht; Tippen: erst nach einer Tipp-Pause
+    range.addEventListener('input', function () { num.value = range.value; update(range.value, 90); });
+    range.addEventListener('change', function () { update(range.value); });
+    num.addEventListener('input', function () {
+      clearTimeout(typeTimer);
+      var v = parseFloat(num.value);
+      if (isNaN(v) || v < min || v > hi) return; // unfertige Eingabe abwarten
+      typeTimer = setTimeout(function () { update(num.value, 0); }, 600);
+    });
+    num.addEventListener('change', function () { clearTimeout(typeTimer); update(num.value); });
+    num.addEventListener('keydown', function (e) { if (e.key === 'Enter') num.blur(); });
+    row.appendChild(range); row.appendChild(num);
+    if (opts.id) row.id = opts.id;
+    container.appendChild(row);
+    return row;
+  }
+
+  function select(container, key, label, options, opts) {
+    opts = opts || {};
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = '<label>' + label + '</label>';
+    var sel = document.createElement('select');
+    options.forEach(function (o) {
+      var op = document.createElement('option');
+      op.value = o[0]; op.textContent = o[1];
+      sel.appendChild(op);
+    });
+    sel.value = params[key];
+    sel.addEventListener('change', function () {
+      params[key] = sel.value;
+      if (opts.onChange) opts.onChange(sel.value);
+      changed();
+    });
+    row.appendChild(sel);
+    if (opts.id) row.id = opts.id;
+    container.appendChild(row);
+    return row;
+  }
+
+  function checkbox(container, key, label, opts) {
+    opts = opts || {};
+    var row = document.createElement('div');
+    row.className = 'row';
+    var lab = document.createElement('label');
+    lab.className = 'check';
+    var cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !!params[key];
+    cb.addEventListener('change', function () { params[key] = cb.checked; changed(); });
+    lab.appendChild(cb);
+    lab.appendChild(document.createTextNode(' ' + label));
+    if (opts.title) lab.title = opts.title;
+    row.appendChild(lab);
+    if (opts.id) row.id = opts.id;
+    container.appendChild(row);
+    return row;
+  }
+
+  var CONTROL_BOXES = ['patternControls', 'gridControls', 'sizeControls', 'adjustControls', 'colorControls', 'outputControls'];
+
+  // Regler aus den aktuellen Werten aufbauen (auch nach „Zurücksetzen“)
+  function buildParamControls() {
+    CONTROL_BOXES.forEach(function (id) { $(id).innerHTML = ''; });
+    var pc = $('patternControls');
+    select(pc, 'pattern', 'Muster', [
+      ['dots', 'Punktraster'],
+      ['organic', 'Organisch (Labyrinth)'],
+      ['lines', 'Linienraster']
+    ]);
+    slider(pc, 'orgScale', 'Strukturen', 4, 120, 1, { id: 'rowOrgScale' });
+    slider(pc, 'orgDensity', 'Dichte', -100, 100, 1, { id: 'rowOrgDensity' });
+    slider(pc, 'orgInfluence', 'Bildeinfluss %', 0, 100, 1, { id: 'rowOrgInfl' });
+    slider(pc, 'orgSeed', 'Variante', 1, 999, 1, { id: 'rowOrgSeed' });
+    select(pc, 'orgStyle', 'Darstellung', [
+      ['fill', 'Flächen'],
+      ['outline', 'Konturlinien'],
+      ['lines', 'Linien, gleiche Stärke']
+    ], { id: 'rowOrgStyle' });
+    slider(pc, 'strokeWidth', 'Linienstärke pt', 0.1, 20, 0.1, { id: 'rowStroke', numMax: 200 });
+    slider(pc, 'lineCount', 'Linien', 4, 300, 1, { id: 'rowLineCount', numMax: 600 });
+    slider(pc, 'lineAngle', 'Winkel °', 0, 180, 1, { id: 'rowLineAngle' });
+
+    select($('gridControls'), 'gridType', 'Raster', [
+      ['square', '90° – quadratisch'],
+      ['hex', '120° – Dreiecksraster']
+    ]);
+    slider($('gridControls'), 'cols', 'Spalten', 4, 200, 1, { numMax: 400 });
+
+    select($('sizeControls'), 'sizeMode', 'Größe nach', [
+      ['ink', 'Farbintensität (weiß = klein)'],
+      ['dark', 'Dunkelheit (dunkel = groß)'],
+      ['light', 'Helligkeit (hell = groß)'],
+      ['equal', 'Alle gleich groß']
+    ], { id: 'rowSizeMode' });
+    slider($('sizeControls'), 'minSize', 'Min. %', 0, 300, 1, { id: 'rowMin' });
+    slider($('sizeControls'), 'maxSize', 'Max. %', 1, 300, 1, { id: 'rowMax' });
+    slider($('sizeControls'), 'steps', 'Stufen', 0, 100, 1, { id: 'rowSteps' });
+    slider($('sizeControls'), 'threshold', 'Schwelle %', 0, 100, 1, { id: 'rowThr' });
+
+    slider($('adjustControls'), 'brightness', 'Helligkeit', -100, 100, 1);
+    slider($('adjustControls'), 'contrast', 'Kontrast', -100, 100, 1);
+    slider($('adjustControls'), 'gamma', 'Gamma', 0.2, 3, 0.05);
+
+    if (!IN_AI) {
+      var srow = document.createElement('div');
+      srow.className = 'row';
+      srow.innerHTML = '<label title="Wie der Farbmodus des Illustrator-Dokuments: bestimmt, ob neue Farben als CMYK oder RGB angelegt werden">Farbraum</label>';
+      var ssel = document.createElement('select');
+      [['CMYK', 'CMYK (Druck)'], ['RGB', 'RGB (Bildschirm)']].forEach(function (o) {
+        var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; ssel.appendChild(op);
+      });
+      ssel.value = docSpace;
+      ssel.addEventListener('change', function () {
+        docSpace = ssel.value;
+        try { localStorage.setItem(SPACE_KEY, docSpace); } catch (e) {}
+        if (editing) buildEditor();
+        status('Farbraum ' + docSpace + '. Neue Farben werden als ' + docSpace + ' angelegt; „Palette zurücksetzen“ lädt die passenden Standardfarben.');
+      });
+      srow.appendChild(ssel);
+      $('colorControls').appendChild(srow);
+    }
+    select($('colorControls'), 'colorMode', 'Farbmodus', [
+      ['nearest', 'Palette – nächste Farbe'],
+      ['tone', 'Palette – nach Helligkeit'],
+      ['random', 'Palette – zufällig'],
+      ['layers', 'Palette – Ebenen übereinander'],
+      ['image', 'Originalfarben des Bildes'],
+      ['single', 'Eine Farbe']
+    ], { id: 'rowColorMode' });
+    checkbox($('colorControls'), 'whiteEmpty', 'Weiße Bereiche leer lassen', { id: 'rowWhite' });
+    slider($('colorControls'), 'seed', 'Zufallswert', 1, 9999, 1, { id: 'rowSeed' });
+    slider($('colorControls'), 'layerShiftX', 'Versatz X %', -100, 100, 1, { id: 'rowShiftX' });
+    slider($('colorControls'), 'layerShiftY', 'Versatz Y %', -100, 100, 1, { id: 'rowShiftY' });
+    slider($('colorControls'), 'layerSep', 'Farbtrennung', 0, 100, 1, { id: 'rowSep' });
+
+    if (!IN_AI) slider($('outputControls'), 'width', 'Breite (pt)', 50, 3000, 1, { numMax: 20000 });
+    checkbox($('outputControls'), 'groupByColor', 'Nach Farben gruppieren', {
+      id: 'rowGroup',
+      title: 'An: eine Gruppe pro Farbe (leicht umzufärben). Aus: Formen liegen in Rasterreihenfolge übereinander, wichtig bei überlappenden Punkten.'
+    });
+    checkbox($('outputControls'), 'merge', 'Überlappende Punkte zu einer Fläche verschmelzen', {
+      id: 'rowMerge',
+      title: 'Pro Farbe entsteht ein einziger zusammengesetzter Pfad statt vieler Punkte. Punkte bleiben exakte Kreise, auch die Lücken dazwischen bestehen aus exakten Kreisbögen.'
+    });
+    if (IN_AI) {
+      select($('outputControls'), 'placement', 'Platzierung', [
+        ['auto', 'Über dem Bild (sonst Zeichenfläche)'],
+        ['selection', 'Über der aktuellen Auswahl'],
+        ['artboard', 'In Zeichenfläche einpassen']
+      ], { onChange: function () { live.target = undefined; } });
+    }
+    $('background').checked = !!params.background;
+  }
+
+  // Alle Einstellungen auf Standard; eigene Formen bleiben erhalten
+  function resetAll() {
+    var btn = $('btnResetAll');
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = 'Wirklich zurücksetzen?';
+      btn.classList.add('warn');
+      setTimeout(function () {
+        delete btn.dataset.armed; btn.textContent = 'Alles zurücksetzen'; btn.classList.remove('warn');
+      }, 3000);
+      return;
+    }
+    delete btn.dataset.armed; btn.textContent = 'Alles zurücksetzen'; btn.classList.remove('warn');
+    var keep = params.customShapes || [];
+    params = clone(NG.DEFAULTS);
+    params.customShapes = keep;
+    params.palette = defaultPalette();
+    params.placement = 'auto';
+    params.bgColor = NG.normColor(params.bgColor);
+    params.singleColor = NG.normColor(params.singleColor);
+    closeEditor();
+    buildParamControls();
+    buildShapeButtons();
+    buildSlots();
+    refineColors(allColors());
+    if (IN_AI) live.target = undefined;
+    changed();
+    status('Alle Einstellungen auf Standardwerte zurückgesetzt.');
+  }
+
+  function buildControls() {
+    buildParamControls();
+    $('btnResetAll').addEventListener('click', resetAll);
+    $('background').addEventListener('change', function () { params.background = this.checked; changed(); });
+
+    $('btnAddColor').addEventListener('click', function () {
+      var col = docSpace === 'RGB'
+        ? { name: rgbName([255, 0, 0]), hex: '#ff0000', cmyk: null }
+        : { name: cmykName([0, 100, 100, 0]), hex: hexOf(cmykToRgbNaive([0, 100, 100, 0])), cmyk: [0, 100, 100, 0] };
+      params.palette.push(col);
+      editing = { kind: 'palette', index: params.palette.length - 1 };
+      buildSlots(); buildEditor(); refineColors([col]); changed();
+    });
+    $('btnResetPalette').addEventListener('click', function () {
+      params.palette = defaultPalette();
+      closeEditor(); refineColors(params.palette); changed();
+    });
+    $('btnEdClose').addEventListener('click', closeEditor);
+    if (IN_AI) {
+      $('btnImportColors').addEventListener('click', importColors);
+      $('btnEdFromAI').addEventListener('click', editorFromAI);
+    } else setupWebEditor();
+    buildSlots();
+
+    // Bereiche ein-/ausklappen, Zustand merken
+    var ui = {};
+    try { ui = JSON.parse(localStorage.getItem(UI_KEY) || '{}') || {}; } catch (e) { ui = {}; }
+    Array.prototype.forEach.call(document.querySelectorAll('section.collapsible'), function (sec) {
+      var key = sec.getAttribute('data-key');
+      if (key && ui[key] !== undefined) sec.classList.toggle('collapsed', !!ui[key]);
+      sec.querySelector('h2').addEventListener('click', function () {
+        sec.classList.toggle('collapsed');
+        ui[key] = sec.classList.contains('collapsed');
+        try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) {}
+        if (key === 'preview' && !ui[key]) changed(); // beim Aufklappen neu zeichnen
+      });
+    });
+  }
+
+  function unitPath(shape) {
+    return new Path2D(NG.shapeToSvgPath(shape, 0, 0, 1000));
+  }
+
+  function shapeIcon(shape) {
+    var cv = document.createElement('canvas');
+    var dpr = window.devicePixelRatio || 1;
+    cv.width = 26 * dpr; cv.height = 26 * dpr;
+    var ctx = cv.getContext('2d');
+    var s = 20 * dpr / 1000;
+    ctx.setTransform(s, 0, 0, s, 13 * dpr, 13 * dpr);
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--text') || '#ddd';
+    ctx.fill(unitPath(shape), shape.subpaths.length > 1 ? 'evenodd' : 'nonzero');
+    return cv;
+  }
+
+  function buildShapeButtons() {
+    var box = $('shapeButtons');
+    box.innerHTML = '';
+    var entries = BUILTIN.map(function (k) { return { key: k, shape: NG.SHAPES[k], title: NG.SHAPE_NAMES[k], custom: false }; });
+    params.customShapes.forEach(function (c, i) {
+      entries.push({ key: c.id, shape: c.shape, title: 'Eigene Form ' + (i + 1), custom: true });
+    });
+    entries.forEach(function (e) {
+      var wrap = document.createElement('div');
+      wrap.className = 'shape' + (e.custom ? ' custom' : '');
+      var btn = document.createElement('button');
+      btn.title = e.title;
+      if (params.shape === e.key) btn.className = 'active';
+      btn.appendChild(shapeIcon(e.shape));
+      btn.addEventListener('click', function () {
+        params.shape = e.key;
+        buildShapeButtons();
+        changed();
+      });
+      wrap.appendChild(btn);
+      if (e.custom) {
+        var del = document.createElement('button');
+        del.className = 'del'; del.textContent = '×'; del.title = 'Eigene Form löschen';
+        del.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          params.customShapes = params.customShapes.filter(function (c) { return c.id !== e.key; });
+          if (params.shape === e.key) params.shape = 'circle';
+          buildShapeButtons();
+          changed();
+        });
+        wrap.appendChild(del);
+      }
+      box.appendChild(wrap);
+    });
+  }
+
+  function show(id, on) { $(id).style.display = on ? '' : 'none'; }
+
+  function updateVisibility() {
+    var pat = params.pattern || 'dots', dots = pat === 'dots', org = pat === 'organic', lin = pat === 'lines';
+    ['rowOrgScale', 'rowOrgDensity', 'rowOrgInfl', 'rowOrgSeed', 'rowOrgStyle'].forEach(function (id) { show(id, org); });
+    show('rowStroke', org && (params.orgStyle === 'outline' || params.orgStyle === 'lines'));
+    show('rowLineCount', lin); show('rowLineAngle', lin);
+    show('secForm', dots); show('secGrid', dots);
+    var cm = dots ? params.colorMode : 'single'; // organisch und Linien: eine Farbe
+    var usesPalette = cm === 'nearest' || cm === 'tone' || cm === 'random' || cm === 'layers';
+    $('paletteBox').style.display = usesPalette ? '' : 'none';
+    $('singleColorRow').style.display = cm === 'single' ? '' : 'none';
+    $('rowWhite').style.display = cm === 'nearest' ? '' : 'none';
+    $('rowSeed').style.display = cm === 'random' ? '' : 'none';
+    ['rowShiftX', 'rowShiftY', 'rowSep'].forEach(function (id) { $(id).style.display = cm === 'layers' ? '' : 'none'; });
+    $('rowSizeMode').style.display = cm === 'layers' ? 'none' : '';
+    if (editing && ((editing.kind === 'palette' && !usesPalette) || (editing.kind === 'single' && cm !== 'single'))) closeEditor();
+    var eq = params.sizeMode === 'equal' && cm !== 'layers';
+    ['rowMin', 'rowSteps', 'rowThr'].forEach(function (id) { $(id).style.display = eq ? 'none' : ''; });
+    show('rowColorMode', dots);
+    if (org) { show('rowMin', false); show('rowMax', false); } else show('rowMax', true);
+    // Verschmelzen braucht wenige Farben; bei Originalfarben gibt es zu viele
+    var many = cm === 'image' || !dots;
+    $('rowGroup').style.display = many ? 'none' : '';
+    $('rowMerge').style.display = many ? 'none' : '';
+    var gcb = $('rowGroup').querySelector('input');
+    gcb.disabled = !!params.merge;
+    gcb.checked = params.merge ? true : !!params.groupByColor;
+    if (IN_AI) {
+      $('btnDraw').textContent = live.on ? 'Live-Ergebnis behalten' : (bound && !bound.live ? 'Raster aktualisieren' : 'In Illustrator zeichnen');
+      $('btnDraw').title = bound && !bound.live && !live.on ? 'Ersetzt das ausgewählte NIOgrid-Raster mit den aktuellen Einstellungen' : '';
+      $('btnLiveDiscard').style.display = live.on ? '' : 'none';
+    }
+  }
+
+  function effectiveParams() {
+    var p = Object.assign({}, params);
+    if (p.merge && p.colorMode !== 'image') p.groupByColor = true;
+    return p;
+  }
+
+  /* ---------- Bild laden ---------- */
+  function loadImageFromURL(url, info) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { reject(new Error('Das Bild konnte nicht gelesen werden. Unterstützt: JPG, PNG, GIF, WebP, BMP.')); };
+      img.src = url;
+    }).then(function (img) {
+      imageInfo = info;
+      if (info.source !== 'raster') bound = null; // neues Bild: kein Raster mehr zugeordnet
+      work = makeWorkImage(img);
+      live.target = undefined;
+      $('dropHint').style.display = 'none';
+      status('Geladen: ' + info.name + ' (' + img.naturalWidth + ' × ' + img.naturalHeight + ' px)');
+      changed();
+      if (!IN_AI && !info.restored) rememberImage(true);
+      return true;
+    }).catch(function (e) { status(e.message, 'error'); return false; });
+  }
+
+  function loadFile(file) {
+    if (!file) return;
+    if (!IN_AI && /\.(niogrid|json)$/i.test(file.name)) { openProject(file); return; }
+    var reader = new FileReader();
+    if (!IN_AI && (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml')) {
+      reader.onload = function () { loadSvgText(String(reader.result), file.name); };
+      reader.readAsText(file);
+      return;
+    }
+    reader.onload = function () { loadImageFromURL(reader.result, { name: file.name, source: 'file' }); };
+    reader.readAsDataURL(file);
+  }
+
+  function makeWorkImage(img) {
+    var maxW = 1600;
+    var w = img.naturalWidth, h = img.naturalHeight;
+    var sc = Math.min(1, maxW / w, maxW / h);
+    var tw = Math.max(1, Math.round(w * sc)), th = Math.max(1, Math.round(h * sc));
+    var cv = document.createElement('canvas');
+    cv.width = tw; cv.height = th;
+    var ctx = cv.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, tw, th);
+    var d = ctx.getImageData(0, 0, tw, th);
+    return { width: tw, height: th, data: d.data };
+  }
+
+  var MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+
+  function imageFromSelection() {
+    status('Lese Auswahl aus Illustrator…');
+    evalJSX('ngGetSelectedImage()').then(function (res) {
+      if (!res.ok) { status(res.error, 'error'); return; }
+      var d = res.data;
+      var ext = d.path.split('.').pop().toLowerCase();
+      var r = window.cep.fs.readFile(d.path, window.cep.encoding.Base64);
+      if (d.temp) window.cep.fs.deleteFile(d.path);
+      if (r.err) { status('Bild konnte nicht gelesen werden (Fehler ' + r.err + ').', 'error'); return; }
+      loadImageFromURL('data:' + (MIME[ext] || 'image/png') + ';base64,' + r.data, {
+        name: d.name, source: 'selection', bounds: d.bounds
+      });
+    });
+  }
+
+  function shapeFromSelection() {
+    evalJSX('ngGetSelectedShape()').then(function (res) {
+      if (!res.ok) { status(res.error, 'error'); return; }
+      var id = 'custom-' + Date.now().toString(36);
+      params.customShapes.push({ id: id, shape: res.data });
+      params.shape = id;
+      buildShapeButtons();
+      status('Eigene Form übernommen. Zum Löschen über die Form fahren und × klicken.', 'ok');
+      changed();
+    });
+  }
+
+  /* ---------- Vorschau ---------- */
+  var pending = false, soonTimer = null;
+  // Änderung mit Verzögerung: Werte sofort merken, die teure Neuberechnung erst nach einer Pause
+  function changedSoon(ms) {
+    saveParams();
+    clearTimeout(soonTimer);
+    soonTimer = setTimeout(changed, ms);
+  }
+  function changed() {
+    clearTimeout(soonTimer);
+    saveParams();
+    updateVisibility();
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; render(); scheduleLive(); });
+  }
+
+  function showInfo(grid, p, t0) {
+    var colors = grid.colors;
+    var ms = Math.round(performance.now() - t0);
+    var size = IN_AI ? '' : ' · ' + fmt(Math.round(grid.W)) + ' × ' + fmt(Math.round(grid.H)) + ' pt (' +
+      fmt(Math.round(grid.W / 72 * 25.4)) + ' × ' + fmt(Math.round(grid.H / 72 * 25.4)) + ' mm)';
+    if (grid.kind === 'paths') {
+      $('info').textContent = (p.pattern === 'lines' ? fmt(grid.rows) + ' Linien · ' + fmt(grid.shapes) + ' Abschnitte'
+        : fmt(grid.shapes) + (grid.center ? ' Linien' : grid.stroke > 0 ? ' Konturen' : ' Formen')) + size + ' · ' + ms + ' ms';
+      return;
+    }
+    $('info').textContent = grid.cols + ' × ' + grid.rows + ' Zellen · ' + fmt(grid.cells.length) + ' Formen' +
+      (NG.useField(grid, p) ? ' → verschmolzen' : '') +
+      (p.colorMode === 'image' ? ' · ' + fmt(colors.length) + ' Farben' : '') + size + ' · ' + ms + ' ms';
+  }
+
+  function render() {
+    var cv = $('preview');
+    if (!work) { cv.width = 0; cv.height = 0; lastGrid = null; return; }
+    var t0 = performance.now();
+    var p = effectiveParams();
+    var grid = NG.buildPattern(work, p);
+    lastGrid = grid;
+    if ($('secPreview').classList.contains('collapsed')) { // Vorschau eingeklappt: nur rechnen
+      showInfo(grid, p, t0);
+      return;
+    }
+
+    var wrap = $('previewWrap');
+    var maxW = wrap.clientWidth, maxH = Math.max(120, Math.min(360, window.innerHeight * 0.32));
+    if (!IN_AI) { // Browser: Vorschau so groß wie der Platz erlaubt
+      maxH = Math.max(200, window.innerWidth >= 900 ? wrap.clientHeight - 16 : window.innerHeight * 0.55);
+      maxW = Math.max(100, maxW - 16);
+    }
+    var sc = Math.min(maxW / grid.W, maxH / grid.H);
+    var cw = grid.W * sc, ch = grid.H * sc;
+    var dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+    cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(ch) + 'px';
+
+    paint(cv.getContext('2d'), grid, p, sc * dpr, cv.width, cv.height);
+    showInfo(grid, p, t0);
+  }
+
+  // Raster auf eine Zeichenfläche malen; k = Pixel pro pt
+  function paint(ctx, grid, p, k, w, h) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (p.background) { // ohne Hintergrund: transparent (Schachbrett), wie später in Illustrator
+      ctx.fillStyle = p.bgColor.hex;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    if (grid.kind === 'paths') { // organisch / Linien: fertige Pfade
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      grid.paths.forEach(function (pa) {
+        var path = new Path2D(pa.d), col = grid.colors[pa.ci].hex;
+        if (grid.stroke > 0) {
+          ctx.strokeStyle = col; ctx.lineWidth = grid.stroke; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.stroke(path);
+        } else { ctx.fillStyle = col; ctx.fill(path, pa.rule); }
+      });
+      return;
+    }
+
+    var shape = currentShape();
+    var up = unitPath(shape);
+    var rule = shape.subpaths.length > 1 ? 'evenodd' : 'nonzero';
+    var cells = NG.orderedCells(grid, p), colors = grid.colors;
+    var lastCi = -1;
+    if (NG.useField(grid, p)) { // verschmolzene Flächen
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      NG.mergedPaths(grid).forEach(function (d, ci) {
+        if (!d) return;
+        ctx.fillStyle = colors[ci].hex;
+        ctx.fill(new Path2D(d), 'nonzero');
+      });
+      cells = [];
+    }
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i];
+      if (c.ci !== lastCi) { ctx.fillStyle = colors[c.ci].hex; lastCi = c.ci; }
+      var s = c.s * k / 1000;
+      ctx.setTransform(s, 0, 0, s, c.x * k, c.y * k);
+      ctx.fill(up, rule);
+    }
+  }
+
+  /* ---------- Ausgabe ---------- */
+  function svgString(withFrame) {
+    var p = Object.assign(effectiveParams(), { frame: !!withFrame });
+    return NG.toSVG(lastGrid, currentShape(), p);
+  }
+
+  function saveSVG() {
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var svg = IN_AI ? svgString(false) : withSettings(svgString(false));
+    var base = (imageInfo && imageInfo.name ? imageInfo.name.replace(/\.[^.]+$/, '') : 'bild') + '-niogrid.svg';
+    if (IN_AI) {
+      var r = window.cep.fs.showSaveDialogEx('SVG speichern', '', ['svg'], base);
+      if (r.err || !r.data) return;
+      var path = /\.svg$/i.test(r.data) ? r.data : r.data + '.svg';
+      var w = window.cep.fs.writeFile(path, svg, window.cep.encoding.UTF8);
+      status(w.err ? 'Speichern fehlgeschlagen (Fehler ' + w.err + ').' : 'Gespeichert: ' + path, w.err ? 'error' : 'ok');
+      return;
+    }
+    var blob = new Blob([svg], { type: 'image/svg+xml' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = base;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    status('SVG gespeichert (' + fmt(lastGrid.kind === 'paths' ? lastGrid.shapes : lastGrid.cells.length) + ' Formen).', 'ok');
+  }
+
+  function resolveTarget() {
+    if (params.placement === 'artboard') return Promise.resolve(null);
+    if (params.placement === 'auto') {
+      return Promise.resolve(imageInfo && imageInfo.bounds ? imageInfo.bounds : null);
+    }
+    return evalJSX('ngGetTarget()').then(function (res) {
+      if (!res.ok) throw new Error(res.error);
+      return res.data.source === 'selection' ? res.data : null;
+    });
+  }
+
+  function colorForAI(c) {
+    return { name: c.name, rgb: NG.hexToRgb(c.hex), cmyk: c.cmyk || null, spot: c.spot || null, tint: c.spot ? c.tint : null };
+  }
+
+  /* Raster an Illustrator schicken. isLive: vorhandene Live-Gruppe ersetzen */
+  function sendDraw(grid, target, isLive, id, replaceId) {
+    var p = effectiveParams();
+    var o = {
+      meta: metaFor(id, target),
+      replaceId: replaceId || null,
+      svg: svgString(true),
+      W: grid.W, H: grid.H,
+      target: target,
+      live: !!isLive,
+      colors: grid.colors.map(colorForAI),
+      bg: p.background ? colorForAI(p.bgColor) : null,
+      grouped: NG.isGrouped(grid, p),
+      unite: grid.kind !== 'paths' && !!p.merge && !NG.useField(grid, p) && NG.isGrouped(grid, p),
+      stroke: grid.kind === 'paths' && grid.stroke > 0 ? grid.stroke : 0
+    };
+    return evalJSX('ngPlace(' + JSON.stringify(o) + ')').then(function (res) {
+      if (!res.ok) throw new Error(res.error);
+      lastDrawn = { id: id, target: target };
+      return res.data;
+    });
+  }
+
+  /* ---------- Einstellungen pro Raster ---------- */
+  function newId() { return 'ng' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function settingsSnapshot() {
+    var s = clone(params);
+    delete s.customShapes; delete s.width;
+    if (!NG.SHAPES[s.shape]) {
+      var c = (params.customShapes || []).filter(function (x) { return x.id === s.shape; })[0];
+      if (c) s.shapeDef = c;
+    }
+    return s;
+  }
+
+  function metaFor(id, target) {
+    return JSON.stringify({
+      id: id, v: 1,
+      bounds: target || null,
+      name: imageInfo ? imageInfo.name : '',
+      image: cacheImage(),
+      settings: settingsSnapshot()
+    });
+  }
+
+  function cacheDir() {
+    var p = decodeURI(window.__adobe_cep__.getSystemPath('userData') || '').replace(/^file:\/\//, '');
+    return p + '/NIOgrid/Bilder';
+  }
+
+  // Arbeitsbild als data-URL (PNG bei Transparenz, sonst JPEG)
+  function workDataURL() {
+    var cv = document.createElement('canvas');
+    cv.width = work.width; cv.height = work.height;
+    var ctx = cv.getContext('2d');
+    var id = ctx.createImageData(work.width, work.height);
+    id.data.set(work.data);
+    ctx.putImageData(id, 0, 0);
+    var alpha = false;
+    for (var i = 3; i < work.data.length; i += 4) if (work.data[i] < 255) { alpha = true; break; }
+    return alpha ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.92);
+  }
+
+  // Ausgangsbild einmal im Zwischenspeicher ablegen, damit es beim Anklicken des Rasters wieder geladen werden kann
+  function cacheImage() {
+    if (!imageInfo || !work) return null;
+    if (imageInfo.cacheFile) return imageInfo.cacheFile;
+    try {
+      var url = workDataURL(), alpha = /^data:image\/png/.test(url);
+      var dir = cacheDir();
+      window.cep.fs.makedir(dir);
+      var file = dir + '/' + newId() + (alpha ? '.png' : '.jpg');
+      var w = window.cep.fs.writeFile(file, url.split(',')[1], window.cep.encoding.Base64);
+      if (w.err) return null;
+      imageInfo.cacheFile = file;
+      return file;
+    } catch (e) { return null; }
+  }
+
+  // Zwischenspeicher aufräumen: unbenutzte Bilder, die länger als CACHE_DAYS nicht gebraucht wurden
+  var CACHE_DAYS = 180;
+  function cleanCache() {
+    evalJSX('ngCleanCache(' + JSON.stringify(cacheDir()) + ',' + CACHE_DAYS + ')').then(function (res) {
+      if (res && res.ok && res.data.removed) console.log('NIOgrid: ' + res.data.removed + ' alte Bilder aus dem Zwischenspeicher gelöscht');
+    });
+  }
+
+  // Gespeicherte Einstellungen übernehmen (eigene Formen bleiben, die Form des Rasters kommt dazu)
+  function applySettings(settings) {
+    var s = clone(settings);
+    var keepShapes = params.customShapes || [];
+    if (s.shapeDef && !keepShapes.some(function (c) { return c.id === s.shapeDef.id; })) keepShapes.push(s.shapeDef);
+    delete s.shapeDef;
+    var p = clone(NG.DEFAULTS);
+    Object.keys(s).forEach(function (k) { p[k] = s[k]; });
+    p.customShapes = keepShapes;
+    if (!findShape(p, p.shape)) p.shape = 'circle';
+    p.bgColor = NG.normColor(p.bgColor);
+    p.singleColor = NG.normColor(p.singleColor);
+    if (!p.placement) p.placement = 'auto';
+    params = p;
+    closeEditor();
+    buildParamControls();
+    buildShapeButtons();
+    buildSlots();
+  }
+
+  // Einstellungen eines Rasters übernehmen und sein Ausgangsbild laden
+  function applyMeta(d) {
+    var m;
+    try { m = JSON.parse(d.meta); } catch (e) { return; }
+    if (!m || !m.settings) return;
+    applySettings(m.settings);
+    bound = { id: d.id, target: m.bounds || null, live: !!d.live };
+    var same = imageInfo && m.image && imageInfo.cacheFile === m.image;
+    if (same) { changed(); status('Einstellungen des ausgewählten Rasters geladen.', 'ok'); return; }
+    var r = m.image ? window.cep.fs.readFile(m.image, window.cep.encoding.Base64) : { err: 1 };
+    if (r.err) {
+      changed();
+      status('Einstellungen geladen. Das Ausgangsbild ist nicht mehr im Zwischenspeicher – bitte neu wählen.', 'error');
+      return;
+    }
+    window.cep.fs.writeFile(m.image, r.data, window.cep.encoding.Base64); // Änderungsdatum auffrischen, damit das Aufräumen es behält
+    var mime = /\.png$/i.test(m.image) ? 'image/png' : 'image/jpeg';
+    loadImageFromURL('data:' + mime + ';base64,' + r.data, {
+      name: m.name || 'Raster', source: 'raster', bounds: m.bounds || null, cacheFile: m.image
+    }).then(function () { status('Einstellungen und Bild des ausgewählten Rasters geladen.', 'ok'); });
+  }
+
+  var polling = false;
+  function pollSelection() {
+    if (polling || live.busy || document.hidden) return;
+    polling = true;
+    evalJSX('ngSelRaster(' + JSON.stringify(bound ? bound.id : '') + ')').then(function (res) {
+      polling = false;
+      if (!res || !res.ok) return;
+      var d = res.data;
+      if (!d) {
+        if (bound) { bound = null; updateVisibility(); }
+        return;
+      }
+      if (d.same) return;
+      if (lastDrawn && d.id === lastDrawn.id) { // gerade selbst gezeichnet: nichts neu laden
+        bound = { id: d.id, target: lastDrawn.target, live: !!d.live };
+        updateVisibility();
+        return;
+      }
+      if (live.on) return; // während Live nicht umschalten
+      applyMeta(d);
+    }, function () { polling = false; });
+  }
+
+  function drawInIllustrator() {
+    if (live.on) { stopLive(true); return; }
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var grid = lastGrid, n = grid.cells.length;
+    var btn = $('btnDraw');
+    btn.disabled = true;
+    status('Zeichne ' + fmt(n) + ' Formen…' + (params.merge ? ' und verschmelze sie' : ''));
+    setTimeout(function () { // kurz warten, damit der Status sichtbar wird
+      var t0 = Date.now();
+      var rep = bound && !bound.live ? bound : null;
+      (rep ? Promise.resolve(rep.target) : resolveTarget()).then(function (target) {
+        return sendDraw(grid, target, false, rep ? rep.id : newId(), rep ? rep.id : null);
+      }).then(function () {
+        var sec = secs(t0);
+        status(fmt(n) + ' Formen ' + (rep ? 'im ausgewählten Raster ersetzt' : 'gezeichnet') + (params.merge ? ' und zu Flächen verschmolzen' : '') + ' (' + sec + ' s).', 'ok');
+      }).catch(function (e) {
+        status(e.message || String(e), 'error');
+      }).then(function () { btn.disabled = false; });
+    }, 30);
+  }
+
+  /* ---------- Live-Ansicht ---------- */
+  function scheduleLive() {
+    if (!live.on) return;
+    clearTimeout(live.timer);
+    live.timer = setTimeout(runLive, 250);
+  }
+
+  function runLive() {
+    if (!live.on || !lastGrid) return;
+    if (live.busy) { live.dirty = true; return; }
+    live.busy = true; live.dirty = false;
+    var grid = lastGrid, t0 = Date.now();
+    var targetP = live.target !== undefined ? Promise.resolve(live.target) : resolveTarget();
+    targetP.then(function (target) {
+      live.target = target;
+      return sendDraw(grid, target, true, live.id);
+    }).then(function (data) {
+      var sec = secs(t0);
+      if (data && data.hidden) live.hiddenOld = (live.hiddenOld || 0) + data.hidden;
+      status('Live: ' + fmt(grid.cells.length) + ' Formen (' + sec + ' s)' +
+        (live.hiddenOld ? '\nÄlteres NIOgrid-Raster an dieser Stelle ausgeblendet.' : '') +
+        (params.merge && !NG.useField(grid, effectiveParams()) ? '\nEigene Formen werden erst beim Behalten vereint.' : ''), 'ok');
+    }).catch(function (e) {
+      status(e.message || String(e), 'error');
+    }).then(function () {
+      live.busy = false;
+      if (live.dirty && live.on) scheduleLive();
+    });
+  }
+
+  function startLive() {
+    if (!lastGrid) {
+      $('liveToggle').checked = false;
+      status('Bitte zuerst ein Bild laden.', 'error');
+      return;
+    }
+    live.on = true;
+    live.id = newId();
+    // ausgewähltes Raster: Live genau darüber, das alte wird dabei ausgeblendet
+    live.target = bound && !bound.live ? bound.target : undefined;
+    updateVisibility();
+    runLive();
+  }
+
+  function stopLive(keep) {
+    live.on = false;
+    clearTimeout(live.timer);
+    $('liveToggle').checked = false;
+    updateVisibility();
+    var ep = effectiveParams();
+    var unite = keep && !!ep.merge && lastGrid && !NG.useField(lastGrid, ep) && NG.isGrouped(lastGrid, ep);
+    var wait = function () {
+      if (live.busy) { setTimeout(wait, 100); return; }
+      if (unite) status('Vereine Formen…');
+      evalJSX(keep ? 'ngLiveFinish(' + (unite ? 'true' : 'false') + ')' : 'ngLiveDiscard()').then(function (res) {
+        if (!res.ok) { status(res.error, 'error'); return; }
+        var hidden = live.hiddenOld; live.hiddenOld = 0;
+        status(keep
+          ? 'Live-Ergebnis behalten (Gruppe „NIOgrid“)' + (unite ? ', Formen vereint.' : '.') +
+            (hidden ? '\nDas ältere Raster darunter bleibt ausgeblendet (Ebenen-Bedienfeld).' : '')
+          : 'Live-Ergebnis entfernt.' + (res.data && res.data.shown ? ' Älteres Raster wieder eingeblendet.' : ''), 'ok');
+      });
+    };
+    wait();
+  }
+
+  /* ================= Browser-App: Ein- und Ausgabe ohne Illustrator ================= */
+  function baseName() { return imageInfo && imageInfo.name ? imageInfo.name.replace(/\.[^.]+$/, '') : 'bild'; }
+
+  function download(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
+  function shapeCount() { return lastGrid.kind === 'paths' ? lastGrid.shapes : lastGrid.cells.length; }
+
+  // Einstellungen als Metadaten ins SVG, damit „Projekt öffnen“ sie wieder laden kann
+  function withSettings(svg) {
+    var json = JSON.stringify({ app: 'NIOgrid', v: 1, version: VERSION, docSpace: docSpace, settings: settingsSnapshot() })
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return svg.replace(/(<svg[^>]*>)/, '$1\n<metadata id="niogrid-settings">' + json + '</metadata>');
+  }
+
+  function savePDF() {
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var btn = $('btnPdf'); btn.disabled = true;
+    status('Erzeuge PDF…');
+    setTimeout(function () {
+      var t0 = Date.now();
+      WEB.toPDF(lastGrid, currentShape(), effectiveParams(), NG, baseName() + ' – NIOgrid').then(function (bytes) {
+        download(new Blob([bytes], { type: 'application/pdf' }), baseName() + '-niogrid.pdf');
+        status('PDF gespeichert (' + fmt(shapeCount()) + ' Formen, ' + fmt(Math.round(bytes.length / 1024)) + ' KB, ' + secs(t0) + ' s).\n' +
+          'In Illustrator: Datei › Öffnen (oder Platzieren). Farben bleiben exakt.', 'ok');
+      }).catch(function (e) { status('PDF fehlgeschlagen: ' + (e.message || e), 'error'); })
+        .then(function () { btn.disabled = false; });
+    }, 30);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { return copyFallback(text); });
+    }
+    return copyFallback(text);
+  }
+  function copyFallback(text) {
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta); ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      if (ok) resolve(); else reject(new Error('Die Zwischenablage ist gesperrt. Bitte „SVG speichern“ verwenden.'));
+    });
+  }
+
+  function copySVG() {
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    copyText(svgString(false)).then(function () {
+      status('SVG in der Zwischenablage (' + fmt(shapeCount()) + ' Formen). In Illustrator mit Strg+V einfügen.', 'ok');
+    }, function (e) { status(e.message, 'error'); });
+  }
+
+  function savePNG() {
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var grid = lastGrid, p = effectiveParams();
+    var k = 300 / 72; // 300 ppi
+    var maxSide = 16000, maxArea = 120e6;
+    k = Math.min(k, maxSide / grid.W, maxSide / grid.H, Math.sqrt(maxArea / (grid.W * grid.H)));
+    var w = Math.max(1, Math.round(grid.W * k)), h = Math.max(1, Math.round(grid.H * k));
+    status('Erzeuge PNG ' + fmt(w) + ' × ' + fmt(h) + ' px…');
+    setTimeout(function () {
+      try {
+        var cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        paint(cv.getContext('2d'), grid, p, k, w, h);
+        cv.toBlob(function (blob) {
+          if (!blob) { status('PNG zu groß für den Browser. Bitte die Breite verkleinern.', 'error'); return; }
+          download(blob, baseName() + '-niogrid.png');
+          status('PNG gespeichert (' + fmt(w) + ' × ' + fmt(h) + ' px, ' + fmt(Math.round(k * 72)) + ' ppi).', 'ok');
+        }, 'image/png');
+      } catch (e) { status('PNG fehlgeschlagen: ' + e.message, 'error'); }
+    }, 30);
+  }
+
+  /* SVG als Ausgangsbild: ohne feste Größe auf eine sinnvolle Pixelgröße bringen */
+  function loadSvgText(text, name) {
+    var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+    var svg = doc.querySelector('svg');
+    if (!svg || doc.querySelector('parsererror')) { status('Das SVG konnte nicht gelesen werden.', 'error'); return; }
+    var meta = doc.getElementById('niogrid-settings');
+    if (meta) { // mit NIOgrid gespeichert: Einstellungen laden, das Bild bleibt
+      applyProject(JSON.parse(meta.textContent), name);
+      return;
+    }
+    var vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(parseFloat);
+    var w = parseFloat(svg.getAttribute('width')), h = parseFloat(svg.getAttribute('height'));
+    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { if (!(w > 0) || !(h > 0) || /%/.test(svg.getAttribute('width') || '')) { w = vb[2]; h = vb[3]; } }
+    if (!(w > 0) || !(h > 0)) { w = 1000; h = 1000; }
+    var sc = 1600 / Math.max(w, h);
+    svg.setAttribute('width', Math.round(w * sc)); svg.setAttribute('height', Math.round(h * sc));
+    if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    var str = new XMLSerializer().serializeToString(svg);
+    var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(str);
+    loadImageFromURL(url, { name: name || 'Grafik.svg', source: 'file' });
+  }
+
+  /* ---------- Projekt: Bild + Einstellungen in einer Datei ---------- */
+  function saveProject() {
+    if (!work) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var proj = {
+      app: 'NIOgrid', v: 1, version: VERSION, saved: new Date().toISOString(),
+      name: imageInfo ? imageInfo.name : '', docSpace: docSpace,
+      settings: settingsSnapshot(), customShapes: params.customShapes || [], image: workDataURL()
+    };
+    download(new Blob([JSON.stringify(proj)], { type: 'application/json' }), baseName() + '.niogrid');
+    status('Projekt gespeichert. Mit „Projekt öffnen…“ geht es später weiter.', 'ok');
+  }
+
+  function openProject(file) {
+    var r = new FileReader();
+    r.onload = function () {
+      var text = String(r.result);
+      try {
+        if (/^\s*</.test(text)) { // SVG
+          var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+          var meta = doc.getElementById('niogrid-settings');
+          if (!meta) { status('Dieses SVG enthält keine NIOgrid-Einstellungen. Es wird als Bild geladen.'); loadSvgText(text, file.name); return; }
+          applyProject(JSON.parse(meta.textContent), file.name);
+          return;
+        }
+        applyProject(JSON.parse(text), file.name);
+      } catch (e) { status('Die Datei konnte nicht gelesen werden: ' + e.message, 'error'); }
+    };
+    r.readAsText(file);
+  }
+
+  function applyProject(proj, from) {
+    if (!proj || proj.app !== 'NIOgrid' || !proj.settings) { status('Keine NIOgrid-Datei: ' + from, 'error'); return; }
+    if (proj.docSpace === 'RGB' || proj.docSpace === 'CMYK') {
+      docSpace = proj.docSpace;
+      try { localStorage.setItem(SPACE_KEY, docSpace); } catch (e) {}
+    }
+    (proj.customShapes || []).forEach(function (c) {
+      if (!params.customShapes.some(function (x) { return x.id === c.id; })) params.customShapes.push(c);
+    });
+    applySettings(proj.settings);
+    if (proj.image) {
+      loadImageFromURL(proj.image, { name: proj.name || from, source: 'file' }).then(function (ok) {
+        if (!ok) return;
+        status('Projekt geöffnet: ' + from, 'ok');
+      });
+    } else {
+      changed();
+      status('Einstellungen aus ' + from + ' geladen' + (work ? '.' : '. Jetzt ein Bild wählen.'), 'ok');
+    }
+  }
+
+  /* ---------- Letztes Bild im Browser behalten (IndexedDB) ---------- */
+  function idb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('kein IndexedDB')); return; }
+      var req = indexedDB.open('niogrid', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+  function rememberImage(ok) {
+    if (IN_AI || !ok || !work) return;
+    var rec = { name: imageInfo ? imageInfo.name : '', url: workDataURL() };
+    idb().then(function (db) {
+      var tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(rec, 'lastImage');
+      tx.oncomplete = function () { db.close(); };
+    }).catch(function () { /* privater Modus o. ä. */ });
+  }
+  function restoreImage() {
+    return idb().then(function (db) {
+      return new Promise(function (resolve) {
+        var req = db.transaction('kv').objectStore('kv').get('lastImage');
+        req.onsuccess = function () { db.close(); resolve(req.result || null); };
+        req.onerror = function () { db.close(); resolve(null); };
+      });
+    }).then(function (rec) {
+      if (!rec || !rec.url || work) return;
+      return loadImageFromURL(rec.url, { name: rec.name || 'Bild', source: 'file', restored: true }).then(function (ok) {
+        if (ok) status('Letztes Bild wiederhergestellt: ' + (rec.name || 'Bild'));
+      });
+    }).catch(function () { /* nichts gespeichert */ });
+  }
+
+  /* ---------- Eigene Form aus SVG (in Illustrator kopiert oder Datei) ---------- */
+  function addShapeFromSVG(text) {
+    try {
+      var shape = WEB.svgToShape(text, document);
+      var id = 'custom-' + Date.now().toString(36);
+      params.customShapes.push({ id: id, shape: shape });
+      params.shape = id;
+      buildShapeButtons();
+      $('shapeBox').hidden = true;
+      $('shapePaste').value = '';
+      status('Eigene Form übernommen (' + shape.subpaths.length + (shape.subpaths.length === 1 ? ' Pfad' : ' Pfade') + '). Zum Löschen über die Form fahren und × klicken.', 'ok');
+      changed();
+      return true;
+    } catch (e) { status(e.message, 'error'); return false; }
+  }
+
+  function setupWeb() {
+    $('webVersion').textContent = 'Browser-Version ' + VERSION;
+    $('btnPdf').addEventListener('click', savePDF);
+    $('btnCopySvg').addEventListener('click', copySVG);
+    $('btnPng').addEventListener('click', savePNG);
+    $('btnSaveProject').addEventListener('click', saveProject);
+    $('projectInput').addEventListener('change', function () { var f = this.files[0]; this.value = ''; if (f) openProject(f); });
+
+    $('btnShapeFromSvg').addEventListener('click', function () {
+      var box = $('shapeBox');
+      box.hidden = !box.hidden;
+      if (!box.hidden) $('shapePaste').focus();
+    });
+    $('btnShapeCancel').addEventListener('click', function () { $('shapeBox').hidden = true; $('shapePaste').value = ''; });
+    $('shapePaste').addEventListener('paste', function (e) {
+      var t = e.clipboardData && e.clipboardData.getData('text/plain');
+      if (t && /<svg/i.test(t)) { e.preventDefault(); addShapeFromSVG(t); }
+      else setTimeout(function () { if (/<svg/i.test($('shapePaste').value)) addShapeFromSVG($('shapePaste').value); }, 0);
+    });
+    $('shapePaste').addEventListener('change', function () { if (this.value.trim()) addShapeFromSVG(this.value); });
+    $('shapeFile').addEventListener('change', function () {
+      var f = this.files[0]; this.value = '';
+      if (!f) return;
+      var r = new FileReader();
+      r.onload = function () { addShapeFromSVG(String(r.result)); };
+      r.readAsText(f);
+    });
+
+    // Strg+V: Bild (oder in Illustrator kopierte Grafik) als Ausgangsbild
+    document.addEventListener('paste', function (e) {
+      var t = e.target;
+      if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox' && t.type !== 'range'))) return;
+      var cd = e.clipboardData;
+      if (!cd) return;
+      var items = cd.items || [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].kind === 'file' && /^image\//.test(items[i].type)) {
+          var f = items[i].getAsFile();
+          if (f) {
+            e.preventDefault();
+            var named = f.name && f.name !== 'image.png' ? f : new File([f], 'Eingefügtes Bild.' + (f.type.split('/')[1] || 'png'), { type: f.type });
+            loadFile(named);
+            return;
+          }
+        }
+      }
+      var text = cd.getData('text/plain');
+      if (text && /<svg[\s>]/i.test(text)) { e.preventDefault(); loadSvgText(text, 'Eingefügte Grafik.svg'); }
+    });
+
+    // Projekt- und SVG-Dateien auch per Ziehen ins Fenster
+    document.addEventListener('dragover', function (e) { e.preventDefault(); });
+    document.addEventListener('drop', function (e) {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+    });
+
+    window.addEventListener('beforeunload', saveParams);
+    restoreImage();
+  }
+
+  /* ---------- Start ---------- */
+  function init() {
+    if (IN_AI) applyHostSkin(); else document.body.classList.add('browser');
+    buildControls();
+    buildShapeButtons();
+    updateVisibility();
+
+    $('fileInput').addEventListener('change', function () { loadFile(this.files[0]); this.value = ''; });
+    $('btnSvg').addEventListener('click', saveSVG);
+    if (IN_AI) {
+      $('btnFromSel').addEventListener('click', imageFromSelection);
+      $('btnShapeFromSel').addEventListener('click', shapeFromSelection);
+      $('btnDraw').addEventListener('click', drawInIllustrator);
+      $('liveToggle').addEventListener('change', function () { if (this.checked) startLive(); else stopLive(true); });
+      $('btnLiveDiscard').addEventListener('click', function () { stopLive(false); });
+      // Farbmodus des Dokuments verfolgen
+      refreshDocInfo().then(function () { refineColors(allColors()); });
+      setTimeout(cleanCache, 5000); // einmal pro Start, nicht beim Öffnen stören
+      setInterval(pollSelection, 800); // ausgewähltes Raster erkennen und seine Einstellungen zeigen
+      try { window.__adobe_cep__.addEventListener('documentAfterActivate', function () { refreshDocInfo(); }); } catch (e) { /* ältere CEP */ }
+      window.addEventListener('focus', refreshDocInfo);
+    }
+
+    var wrap = $('previewWrap');
+    wrap.addEventListener('dragover', function (e) { e.preventDefault(); wrap.classList.add('dragover'); });
+    wrap.addEventListener('dragleave', function () { wrap.classList.remove('dragover'); });
+    wrap.addEventListener('drop', function (e) {
+      e.preventDefault();
+      wrap.classList.remove('dragover');
+      if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+    });
+    window.addEventListener('resize', function () { if (work) { render(); } });
+
+    if (!IN_AI) {
+      setupWeb();
+      status('Bild wählen, hierher ziehen oder mit Strg+V einfügen. Ergebnis als PDF (exakte Farben) oder SVG für Illustrator speichern.');
+    }
+  }
+
+  // für Tests im Browser
+  window.NIOgridPanel = {
+    loadImageFromURL: loadImageFromURL,
+    params: function () { return params; },
+    grid: function () { return lastGrid; },
+    svg: function () { return lastGrid ? svgString(false) : null; },
+    rebuildShapes: buildShapeButtons,
+    setDocSpace: function (s) { docSpace = s; if (editing) buildEditor(); }
+  };
+
+  init();
+})();
+
+</script>
+</body>
+</html>

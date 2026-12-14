@@ -4,10 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NIOgrid</title>
-  <link rel="stylesheet" href="css/style.css?v=1.6.1">
+  <link rel="stylesheet" href="css/style.css?v=1.7.0">
 </head>
 <body>
   <div id="app">
+    <div id="stage">
+    <header id="webHead" class="web-only"><b>NIOgrid</b> <span id="webVersion"></span><span class="hint">Bild ziehen, wählen oder mit Strg+V einfügen</span></header>
     <section class="collapsible" data-key="preview" id="secPreview">
       <h2>Vorschau</h2>
       <div id="previewWrap" class="drop">
@@ -19,7 +21,12 @@
     <div class="row buttons imgbar">
       <label class="btn">Bild wählen…<input type="file" id="fileInput" accept="image/*" hidden></label>
       <button id="btnFromSel" class="ai-only" title="Ein Bild in Illustrator auswählen (verknüpft oder eingebettet)">Aus Auswahl</button>
+      <label class="btn web-only" title="Ein gespeichertes NIOgrid-Projekt (.niogrid) oder ein mit NIOgrid gespeichertes SVG öffnen: Einstellungen (und beim Projekt auch das Bild) werden geladen">Projekt öffnen…<input type="file" id="projectInput" accept=".niogrid,.json,.svg,application/json,image/svg+xml" hidden></label>
+      <button id="btnSaveProject" class="web-only" title="Bild und alle Einstellungen in einer Datei speichern, um später weiterzuarbeiten">Projekt speichern</button>
     </div>
+    </div>
+
+    <div id="side">
 
     <div id="controls">
     <section class="collapsible" data-key="pattern">
@@ -32,6 +39,14 @@
       <div class="shaperow">
         <div id="shapeButtons" class="shapes"></div>
         <button id="btnShapeFromSel" class="ai-only" title="Eine Form in Illustrator auswählen und als eigene Form übernehmen">+ Aus Auswahl</button>
+        <button id="btnShapeFromSvg" class="web-only" title="Eigene Form aus SVG: in Illustrator kopieren und hier einfügen, oder SVG-Datei wählen">+ Eigene Form…</button>
+      </div>
+      <div id="shapeBox" class="pastebox web-only" hidden>
+        <textarea id="shapePaste" rows="3" placeholder="Form in Illustrator kopieren (Strg+C) und hier einfügen (Strg+V). Oder SVG-Code einfügen."></textarea>
+        <div class="row buttons">
+          <label class="btn">SVG-Datei wählen…<input type="file" id="shapeFile" accept=".svg,image/svg+xml" hidden></label>
+          <button id="btnShapeCancel">Abbrechen</button>
+        </div>
       </div>
     </section>
 
@@ -62,6 +77,7 @@
         <div class="row buttons">
           <button id="btnAddColor" title="Neue Farbe zur Palette hinzufügen">+ Neu</button>
           <button id="btnImportColors" class="ai-only" title="Ausgewählte Farbfelder aus dem Farbfelder-Bedienfeld übernehmen (sonst die aktuelle Flächenfarbe)">+ Aus Illustrator</button>
+          <label class="btn web-only" title="Farbfelder übernehmen: ASE-Datei (Illustrator: Farbfelder-Menü › Farbfeldbibliothek exportieren › als ASE) oder SVG">+ Aus Datei…<input type="file" id="colorFile" accept=".ase,.svg,image/svg+xml" hidden></label>
           <button id="btnResetPalette" title="Standardfarben passend zum Dokument: CMYK oder RGB">Palette zurücksetzen</button>
         </div>
       </div>
@@ -76,6 +92,10 @@
           <span id="edModel" class="edmodel"></span>
         </div>
         <div id="edSliders"></div>
+        <div id="edWeb" class="web-only">
+          <div class="row"><label>Hex</label><input type="text" id="edHex" class="hex" maxlength="7" spellcheck="false"></div>
+          <div class="row"><label class="check" title="Als Volltonfarbe (Sonderfarbe) ausgeben. Im PDF wird daraus in Illustrator ein Volltonfarbfeld."><input type="checkbox" id="edSpot"> Volltonfarbe</label><input type="text" id="edSpotName" class="spotname" placeholder="Name, z. B. PANTONE 806 C" spellcheck="false"></div>
+        </div>
         <div class="row buttons">
           <button id="btnEdFromAI" class="ai-only" title="Aktuelle Flächenfarbe bzw. das ausgewählte Farbfeld aus Illustrator übernehmen">Aus Illustrator übernehmen</button>
           <button id="btnEdClose">Fertig</button>
@@ -92,15 +112,32 @@
       </div>
       <div class="row buttons">
         <button id="btnDraw" class="primary ai-only">In Illustrator zeichnen</button>
+        <button id="btnPdf" class="primary web-only" title="Vektor-PDF mit exakten CMYK- und Volltonfarben. In Illustrator öffnen oder platzieren.">PDF speichern</button>
         <button id="btnSvg">SVG speichern</button>
+        <button id="btnCopySvg" class="web-only" title="SVG-Code in die Zwischenablage. In Illustrator mit Strg+V einfügen (Farben dann als RGB).">SVG kopieren</button>
+        <button id="btnPng" class="web-only" title="Pixelbild mit 300 ppi (Größe aus der Breite in pt)">PNG speichern</button>
         <button id="btnResetAll" title="Alle Einstellungen auf die Standardwerte setzen. Eigene Formen bleiben erhalten.">Alles zurücksetzen</button>
+      </div>
+    </section>
+
+    <section class="collapsible collapsed web-only" data-key="help">
+      <h2>Hilfe: vom Browser nach Illustrator</h2>
+      <div class="help">
+        <p><b>PDF speichern</b> (empfohlen): Datei in Illustrator öffnen (Datei › Öffnen) oder platzieren und einbetten. Farben bleiben exakt: CMYK als CMYK, Volltonfarben als Volltonfarbfelder.</p>
+        <p><b>SVG kopieren</b>: in Illustrator einfach Strg+V. Schnell, aber Farben kommen als RGB an.</p>
+        <p><b>Eigene Form</b>: Form in Illustrator auswählen, Strg+C, dann hier „+ Eigene Form…“ und Strg+V ins Feld.</p>
+        <p><b>Farben aus Illustrator</b>: Farbfelder-Bedienfeld › Menü › Farbfeldbibliothek exportieren › „Farbfelder für Austausch speichern“ (.ase), dann hier „+ Aus Datei…“.</p>
+        <p><b>Weiterarbeiten</b>: „Projekt speichern“ sichert Bild und Einstellungen. Ein mit NIOgrid gespeichertes SVG enthält die Einstellungen ebenfalls. Bild und Einstellungen bleiben außerdem im Browser erhalten.</p>
+        <p>Alles läuft lokal im Browser, nichts wird hochgeladen.</p>
       </div>
     </section>
     </div>
     <div id="status"></div>
+    </div>
   </div>
 
-  <script src="js/raster.js?v=1.6.1"></script>
-  <script src="js/main.js?v=1.6.1"></script>
+  <script src="js/raster.js?v=1.7.0"></script>
+  <script src="js/web.js?v=1.7.0"></script>
+  <script src="js/main.js?v=1.7.0"></script>
 </body>
 </html>

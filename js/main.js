@@ -3,7 +3,10 @@
   'use strict';
 
   var NG = window.NIOgrid;
+  var WEB = window.NIOgridWeb;
   var IN_AI = !!(window.__adobe_cep__);
+  var VERSION = '1.7.0';
+  var SPACE_KEY = 'niogrid.space';
   var STORE_KEY = 'niogrid.v1';
   var UI_KEY = 'niogrid.ui';
   var BUILTIN = ['circle', 'square', 'diamond', 'cross'];
@@ -18,7 +21,8 @@
   var lastDrawn = null;       // zuletzt gezeichnet: { id, target } (nicht erneut laden)
   var lastGrid = null;
   var live = { on: false, busy: false, dirty: false, timer: null, target: undefined };
-  var docSpace = 'CMYK';      // Farbmodus des aktiven Illustrator-Dokuments
+  var docSpace = 'CMYK';      // Farbmodus des aktiven Illustrator-Dokuments (Browser: frei wählbar)
+  if (!IN_AI) { try { docSpace = localStorage.getItem(SPACE_KEY) === 'RGB' ? 'RGB' : 'CMYK'; } catch (e) { /* Standard */ } }
   var editing = null;         // aktives Farbfeld: {kind:'palette', index} | {kind:'single'} | {kind:'bg'}
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -357,11 +361,16 @@
     paintTracks();
     $('edModel').textContent = model === 'SPOT' ? 'Volltonfarbe – Tonwert' : model + (IN_AI ? ' (wie Dokument)' : '');
     updateEditorDisplay();
+    if (!IN_AI) {
+      $('edSpot').checked = !!col.spot;
+      $('edSpotName').value = col.spot || '';
+    }
   }
 
   function updateEditorDisplay() {
     var col = slotColor(editing);
     if (!col) return;
+    if (!IN_AI && document.activeElement !== $('edHex')) $('edHex').value = col.hex;
     $('edSwatch').style.background = col.hex;
     $('edSwatch').className = 'chip' + (col.spot ? ' spot' : '');
     $('edName').textContent = (editing.kind === 'bg' ? 'Hintergrund: ' : editing.kind === 'single' ? 'Farbe: ' : '') + col.name;
@@ -397,6 +406,68 @@
       setSlotColor(editing, fromAI(c));
       buildSlots(); buildEditor(); changed();
     });
+  }
+
+  /* ---------- Browser: Farbe per Hex, Volltonfarbe, Farbfelder aus Datei ---------- */
+  function setupWebEditor() {
+    $('edHex').addEventListener('change', function () {
+      var v = this.value.trim().replace(/^#?/, '#');
+      if (/^#[0-9a-f]{3}$/i.test(v)) v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+      var c = slotColor(editing);
+      if (!c || !/^#[0-9a-f]{6}$/i.test(v)) { if (c) this.value = c.hex; return; }
+      v = v.toLowerCase();
+      var rgb = NG.hexToRgb(v), nc;
+      if (c.spot) nc = Object.assign({}, c, { hex: v, cmyk: rgbToCmykNaive(rgb), tint: 100, name: c.spot });
+      else if (docSpace === 'CMYK') { var cm = rgbToCmykNaive(rgb); nc = { name: cmykName(cm), cmyk: cm, hex: hexOf(cmykToRgbNaive(cm)) }; }
+      else nc = { name: rgbName(rgb), cmyk: null, hex: v };
+      setSlotColor(editing, nc);
+      buildSlots(); buildEditor(); changed();
+    });
+    function applySpot() {
+      var c = slotColor(editing);
+      if (!c) return;
+      var on = $('edSpot').checked, name = $('edSpotName').value.trim();
+      var nc;
+      if (on) {
+        if (!name) name = c.spot || 'Volltonfarbe ' + (params.palette.filter(function (x) { return x.spot; }).length + 1);
+        var base = c.cmyk || rgbToCmykNaive(rgbOf(c));
+        nc = { name: name, spot: name, tint: c.spot ? c.tint : 100, cmyk: base, hex: c.spot ? c.hex : hexOf(cmykToRgbNaive(base)) };
+        if (!c.spot) nc.hex = hexOf(cmykToRgbNaive(base));
+      } else {
+        var cm2 = c.cmyk || rgbToCmykNaive(rgbOf(c));
+        var full = c.spot && c.tint < 100 ? cm2.map(function (x) { return Math.round(x * c.tint) / 100; }) : cm2;
+        nc = docSpace === 'RGB' ? { name: rgbName(rgbOf(c)), cmyk: null, hex: c.hex } : { name: cmykName(full), cmyk: full, hex: hexOf(cmykToRgbNaive(full)) };
+      }
+      setSlotColor(editing, nc);
+      buildSlots(); buildEditor(); changed();
+    }
+    $('edSpot').addEventListener('change', applySpot);
+    $('edSpotName').addEventListener('change', function () { if ($('edSpot').checked || this.value.trim()) { $('edSpot').checked = true; applySpot(); } });
+    $('edSpotName').addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
+
+    $('colorFile').addEventListener('change', function () {
+      var file = this.files[0];
+      this.value = '';
+      if (!file) return;
+      var isAse = /\.ase$/i.test(file.name);
+      var r = new FileReader();
+      r.onload = function () {
+        try {
+          var list = isAse ? WEB.parseASE(r.result) : WEB.colorsFromSVG(String(r.result));
+          addImportedColors(list, file.name);
+        } catch (e) { status(e.message, 'error'); }
+      };
+      if (isAse) r.readAsArrayBuffer(file); else r.readAsText(file);
+    });
+  }
+
+  function addImportedColors(list, from) {
+    if (!list.length) { status('Keine Farben gefunden in ' + from + '.', 'error'); return; }
+    list.forEach(function (c) { params.palette.push(c); });
+    buildSlots(); changed();
+    var spots = list.filter(function (c) { return c.spot; }).length;
+    status(list.length + (list.length === 1 ? ' Farbe' : ' Farben') + ' übernommen aus ' + from +
+      (spots ? ' (' + spots + ' Volltonfarben)' : '') + '.', 'ok');
   }
 
   /* ---------- Bedienelemente ---------- */
@@ -528,6 +599,24 @@
     slider($('adjustControls'), 'contrast', 'Kontrast', -100, 100, 1);
     slider($('adjustControls'), 'gamma', 'Gamma', 0.2, 3, 0.05);
 
+    if (!IN_AI) {
+      var srow = document.createElement('div');
+      srow.className = 'row';
+      srow.innerHTML = '<label title="Wie der Farbmodus des Illustrator-Dokuments: bestimmt, ob neue Farben als CMYK oder RGB angelegt werden">Farbraum</label>';
+      var ssel = document.createElement('select');
+      [['CMYK', 'CMYK (Druck)'], ['RGB', 'RGB (Bildschirm)']].forEach(function (o) {
+        var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; ssel.appendChild(op);
+      });
+      ssel.value = docSpace;
+      ssel.addEventListener('change', function () {
+        docSpace = ssel.value;
+        try { localStorage.setItem(SPACE_KEY, docSpace); } catch (e) {}
+        if (editing) buildEditor();
+        status('Farbraum ' + docSpace + '. Neue Farben werden als ' + docSpace + ' angelegt; „Palette zurücksetzen“ lädt die passenden Standardfarben.');
+      });
+      srow.appendChild(ssel);
+      $('colorControls').appendChild(srow);
+    }
     select($('colorControls'), 'colorMode', 'Farbmodus', [
       ['nearest', 'Palette – nächste Farbe'],
       ['tone', 'Palette – nach Helligkeit'],
@@ -612,7 +701,7 @@
     if (IN_AI) {
       $('btnImportColors').addEventListener('click', importColors);
       $('btnEdFromAI').addEventListener('click', editorFromAI);
-    }
+    } else setupWebEditor();
     buildSlots();
 
     // Bereiche ein-/ausklappen, Zustand merken
@@ -738,12 +827,20 @@
       $('dropHint').style.display = 'none';
       status('Geladen: ' + info.name + ' (' + img.naturalWidth + ' × ' + img.naturalHeight + ' px)');
       changed();
-    }).catch(function (e) { status(e.message, 'error'); });
+      if (!IN_AI && !info.restored) rememberImage(true);
+      return true;
+    }).catch(function (e) { status(e.message, 'error'); return false; });
   }
 
   function loadFile(file) {
     if (!file) return;
+    if (!IN_AI && /\.(niogrid|json)$/i.test(file.name)) { openProject(file); return; }
     var reader = new FileReader();
+    if (!IN_AI && (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml')) {
+      reader.onload = function () { loadSvgText(String(reader.result), file.name); };
+      reader.readAsText(file);
+      return;
+    }
     reader.onload = function () { loadImageFromURL(reader.result, { name: file.name, source: 'file' }); };
     reader.readAsDataURL(file);
   }
@@ -812,14 +909,16 @@
   function showInfo(grid, p, t0) {
     var colors = grid.colors;
     var ms = Math.round(performance.now() - t0);
+    var size = IN_AI ? '' : ' · ' + fmt(Math.round(grid.W)) + ' × ' + fmt(Math.round(grid.H)) + ' pt (' +
+      fmt(Math.round(grid.W / 72 * 25.4)) + ' × ' + fmt(Math.round(grid.H / 72 * 25.4)) + ' mm)';
     if (grid.kind === 'paths') {
       $('info').textContent = (p.pattern === 'lines' ? fmt(grid.rows) + ' Linien · ' + fmt(grid.shapes) + ' Abschnitte'
-        : fmt(grid.shapes) + (grid.center ? ' Linien' : grid.stroke > 0 ? ' Konturen' : ' Formen')) + ' · ' + ms + ' ms';
+        : fmt(grid.shapes) + (grid.center ? ' Linien' : grid.stroke > 0 ? ' Konturen' : ' Formen')) + size + ' · ' + ms + ' ms';
       return;
     }
     $('info').textContent = grid.cols + ' × ' + grid.rows + ' Zellen · ' + fmt(grid.cells.length) + ' Formen' +
       (NG.useField(grid, p) ? ' → verschmolzen' : '') +
-      (p.colorMode === 'image' ? ' · ' + fmt(colors.length) + ' Farben' : '') + ' · ' + ms + ' ms';
+      (p.colorMode === 'image' ? ' · ' + fmt(colors.length) + ' Farben' : '') + size + ' · ' + ms + ' ms';
   }
 
   function render() {
@@ -836,22 +935,31 @@
 
     var wrap = $('previewWrap');
     var maxW = wrap.clientWidth, maxH = Math.max(120, Math.min(360, window.innerHeight * 0.32));
+    if (!IN_AI) { // Browser: Vorschau so groß wie der Platz erlaubt
+      maxH = Math.max(200, window.innerWidth >= 900 ? wrap.clientHeight - 16 : window.innerHeight * 0.55);
+      maxW = Math.max(100, maxW - 16);
+    }
     var sc = Math.min(maxW / grid.W, maxH / grid.H);
     var cw = grid.W * sc, ch = grid.H * sc;
     var dpr = window.devicePixelRatio || 1;
     cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
     cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(ch) + 'px';
 
-    var ctx = cv.getContext('2d');
+    paint(cv.getContext('2d'), grid, p, sc * dpr, cv.width, cv.height);
+    showInfo(grid, p, t0);
+  }
+
+  // Raster auf eine Zeichenfläche malen; k = Pixel pro pt
+  function paint(ctx, grid, p, k, w, h) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.clearRect(0, 0, w, h);
     if (p.background) { // ohne Hintergrund: transparent (Schachbrett), wie später in Illustrator
       ctx.fillStyle = p.bgColor.hex;
-      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.fillRect(0, 0, w, h);
     }
 
     if (grid.kind === 'paths') { // organisch / Linien: fertige Pfade
-      ctx.setTransform(k0(), 0, 0, k0(), 0, 0);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
       grid.paths.forEach(function (pa) {
         var path = new Path2D(pa.d), col = grid.colors[pa.ci].hex;
         if (grid.stroke > 0) {
@@ -859,15 +967,12 @@
           ctx.stroke(path);
         } else { ctx.fillStyle = col; ctx.fill(path, pa.rule); }
       });
-      showInfo(grid, p, t0);
       return;
     }
-    function k0() { return sc * dpr; }
 
     var shape = currentShape();
     var up = unitPath(shape);
     var rule = shape.subpaths.length > 1 ? 'evenodd' : 'nonzero';
-    var k = sc * dpr;
     var cells = NG.orderedCells(grid, p), colors = grid.colors;
     var lastCi = -1;
     if (NG.useField(grid, p)) { // verschmolzene Flächen
@@ -886,8 +991,6 @@
       ctx.setTransform(s, 0, 0, s, c.x * k, c.y * k);
       ctx.fill(up, rule);
     }
-
-    showInfo(grid, p, t0);
   }
 
   /* ---------- Ausgabe ---------- */
@@ -898,7 +1001,7 @@
 
   function saveSVG() {
     if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
-    var svg = svgString(false);
+    var svg = IN_AI ? svgString(false) : withSettings(svgString(false));
     var base = (imageInfo && imageInfo.name ? imageInfo.name.replace(/\.[^.]+$/, '') : 'bild') + '-niogrid.svg';
     if (IN_AI) {
       var r = window.cep.fs.showSaveDialogEx('SVG speichern', '', ['svg'], base);
@@ -984,20 +1087,25 @@
     return p + '/NIOgrid/Bilder';
   }
 
+  // Arbeitsbild als data-URL (PNG bei Transparenz, sonst JPEG)
+  function workDataURL() {
+    var cv = document.createElement('canvas');
+    cv.width = work.width; cv.height = work.height;
+    var ctx = cv.getContext('2d');
+    var id = ctx.createImageData(work.width, work.height);
+    id.data.set(work.data);
+    ctx.putImageData(id, 0, 0);
+    var alpha = false;
+    for (var i = 3; i < work.data.length; i += 4) if (work.data[i] < 255) { alpha = true; break; }
+    return alpha ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.92);
+  }
+
   // Ausgangsbild einmal im Zwischenspeicher ablegen, damit es beim Anklicken des Rasters wieder geladen werden kann
   function cacheImage() {
     if (!imageInfo || !work) return null;
     if (imageInfo.cacheFile) return imageInfo.cacheFile;
     try {
-      var cv = document.createElement('canvas');
-      cv.width = work.width; cv.height = work.height;
-      var ctx = cv.getContext('2d');
-      var id = ctx.createImageData(work.width, work.height);
-      id.data.set(work.data);
-      ctx.putImageData(id, 0, 0);
-      var alpha = false;
-      for (var i = 3; i < work.data.length; i += 4) if (work.data[i] < 255) { alpha = true; break; }
-      var url = alpha ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.92);
+      var url = workDataURL(), alpha = /^data:image\/png/.test(url);
       var dir = cacheDir();
       window.cep.fs.makedir(dir);
       var file = dir + '/' + newId() + (alpha ? '.png' : '.jpg');
@@ -1016,13 +1124,10 @@
     });
   }
 
-  // Einstellungen eines Rasters übernehmen und sein Ausgangsbild laden
-  function applyMeta(d) {
-    var m;
-    try { m = JSON.parse(d.meta); } catch (e) { return; }
-    if (!m || !m.settings) return;
+  // Gespeicherte Einstellungen übernehmen (eigene Formen bleiben, die Form des Rasters kommt dazu)
+  function applySettings(settings) {
+    var s = clone(settings);
     var keepShapes = params.customShapes || [];
-    var s = m.settings;
     if (s.shapeDef && !keepShapes.some(function (c) { return c.id === s.shapeDef.id; })) keepShapes.push(s.shapeDef);
     delete s.shapeDef;
     var p = clone(NG.DEFAULTS);
@@ -1033,11 +1138,19 @@
     p.singleColor = NG.normColor(p.singleColor);
     if (!p.placement) p.placement = 'auto';
     params = p;
-    bound = { id: d.id, target: m.bounds || null, live: !!d.live };
     closeEditor();
     buildParamControls();
     buildShapeButtons();
     buildSlots();
+  }
+
+  // Einstellungen eines Rasters übernehmen und sein Ausgangsbild laden
+  function applyMeta(d) {
+    var m;
+    try { m = JSON.parse(d.meta); } catch (e) { return; }
+    if (!m || !m.settings) return;
+    applySettings(m.settings);
+    bound = { id: d.id, target: m.bounds || null, live: !!d.live };
     var same = imageInfo && m.image && imageInfo.cacheFile === m.image;
     if (same) { changed(); status('Einstellungen des ausgewählten Rasters geladen.', 'ok'); return; }
     var r = m.image ? window.cep.fs.readFile(m.image, window.cep.encoding.Base64) : { err: 1 };
@@ -1163,6 +1276,274 @@
     wait();
   }
 
+  /* ================= Browser-App: Ein- und Ausgabe ohne Illustrator ================= */
+  function baseName() { return imageInfo && imageInfo.name ? imageInfo.name.replace(/\.[^.]+$/, '') : 'bild'; }
+
+  function download(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
+  function shapeCount() { return lastGrid.kind === 'paths' ? lastGrid.shapes : lastGrid.cells.length; }
+
+  // Einstellungen als Metadaten ins SVG, damit „Projekt öffnen“ sie wieder laden kann
+  function withSettings(svg) {
+    var json = JSON.stringify({ app: 'NIOgrid', v: 1, version: VERSION, docSpace: docSpace, settings: settingsSnapshot() })
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return svg.replace(/(<svg[^>]*>)/, '$1\n<metadata id="niogrid-settings">' + json + '</metadata>');
+  }
+
+  function savePDF() {
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var btn = $('btnPdf'); btn.disabled = true;
+    status('Erzeuge PDF…');
+    setTimeout(function () {
+      var t0 = Date.now();
+      WEB.toPDF(lastGrid, currentShape(), effectiveParams(), NG, baseName() + ' – NIOgrid').then(function (bytes) {
+        download(new Blob([bytes], { type: 'application/pdf' }), baseName() + '-niogrid.pdf');
+        status('PDF gespeichert (' + fmt(shapeCount()) + ' Formen, ' + fmt(Math.round(bytes.length / 1024)) + ' KB, ' + secs(t0) + ' s).\n' +
+          'In Illustrator: Datei › Öffnen (oder Platzieren). Farben bleiben exakt.', 'ok');
+      }).catch(function (e) { status('PDF fehlgeschlagen: ' + (e.message || e), 'error'); })
+        .then(function () { btn.disabled = false; });
+    }, 30);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { return copyFallback(text); });
+    }
+    return copyFallback(text);
+  }
+  function copyFallback(text) {
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta); ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      if (ok) resolve(); else reject(new Error('Die Zwischenablage ist gesperrt. Bitte „SVG speichern“ verwenden.'));
+    });
+  }
+
+  function copySVG() {
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    copyText(svgString(false)).then(function () {
+      status('SVG in der Zwischenablage (' + fmt(shapeCount()) + ' Formen). In Illustrator mit Strg+V einfügen.', 'ok');
+    }, function (e) { status(e.message, 'error'); });
+  }
+
+  function savePNG() {
+    if (!lastGrid) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var grid = lastGrid, p = effectiveParams();
+    var k = 300 / 72; // 300 ppi
+    var maxSide = 16000, maxArea = 120e6;
+    k = Math.min(k, maxSide / grid.W, maxSide / grid.H, Math.sqrt(maxArea / (grid.W * grid.H)));
+    var w = Math.max(1, Math.round(grid.W * k)), h = Math.max(1, Math.round(grid.H * k));
+    status('Erzeuge PNG ' + fmt(w) + ' × ' + fmt(h) + ' px…');
+    setTimeout(function () {
+      try {
+        var cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        paint(cv.getContext('2d'), grid, p, k, w, h);
+        cv.toBlob(function (blob) {
+          if (!blob) { status('PNG zu groß für den Browser. Bitte die Breite verkleinern.', 'error'); return; }
+          download(blob, baseName() + '-niogrid.png');
+          status('PNG gespeichert (' + fmt(w) + ' × ' + fmt(h) + ' px, ' + fmt(Math.round(k * 72)) + ' ppi).', 'ok');
+        }, 'image/png');
+      } catch (e) { status('PNG fehlgeschlagen: ' + e.message, 'error'); }
+    }, 30);
+  }
+
+  /* SVG als Ausgangsbild: ohne feste Größe auf eine sinnvolle Pixelgröße bringen */
+  function loadSvgText(text, name) {
+    var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+    var svg = doc.querySelector('svg');
+    if (!svg || doc.querySelector('parsererror')) { status('Das SVG konnte nicht gelesen werden.', 'error'); return; }
+    var meta = doc.getElementById('niogrid-settings');
+    if (meta) { // mit NIOgrid gespeichert: Einstellungen laden, das Bild bleibt
+      applyProject(JSON.parse(meta.textContent), name);
+      return;
+    }
+    var vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(parseFloat);
+    var w = parseFloat(svg.getAttribute('width')), h = parseFloat(svg.getAttribute('height'));
+    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { if (!(w > 0) || !(h > 0) || /%/.test(svg.getAttribute('width') || '')) { w = vb[2]; h = vb[3]; } }
+    if (!(w > 0) || !(h > 0)) { w = 1000; h = 1000; }
+    var sc = 1600 / Math.max(w, h);
+    svg.setAttribute('width', Math.round(w * sc)); svg.setAttribute('height', Math.round(h * sc));
+    if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    var str = new XMLSerializer().serializeToString(svg);
+    var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(str);
+    loadImageFromURL(url, { name: name || 'Grafik.svg', source: 'file' });
+  }
+
+  /* ---------- Projekt: Bild + Einstellungen in einer Datei ---------- */
+  function saveProject() {
+    if (!work) { status('Bitte zuerst ein Bild laden.', 'error'); return; }
+    var proj = {
+      app: 'NIOgrid', v: 1, version: VERSION, saved: new Date().toISOString(),
+      name: imageInfo ? imageInfo.name : '', docSpace: docSpace,
+      settings: settingsSnapshot(), customShapes: params.customShapes || [], image: workDataURL()
+    };
+    download(new Blob([JSON.stringify(proj)], { type: 'application/json' }), baseName() + '.niogrid');
+    status('Projekt gespeichert. Mit „Projekt öffnen…“ geht es später weiter.', 'ok');
+  }
+
+  function openProject(file) {
+    var r = new FileReader();
+    r.onload = function () {
+      var text = String(r.result);
+      try {
+        if (/^\s*</.test(text)) { // SVG
+          var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+          var meta = doc.getElementById('niogrid-settings');
+          if (!meta) { status('Dieses SVG enthält keine NIOgrid-Einstellungen. Es wird als Bild geladen.'); loadSvgText(text, file.name); return; }
+          applyProject(JSON.parse(meta.textContent), file.name);
+          return;
+        }
+        applyProject(JSON.parse(text), file.name);
+      } catch (e) { status('Die Datei konnte nicht gelesen werden: ' + e.message, 'error'); }
+    };
+    r.readAsText(file);
+  }
+
+  function applyProject(proj, from) {
+    if (!proj || proj.app !== 'NIOgrid' || !proj.settings) { status('Keine NIOgrid-Datei: ' + from, 'error'); return; }
+    if (proj.docSpace === 'RGB' || proj.docSpace === 'CMYK') {
+      docSpace = proj.docSpace;
+      try { localStorage.setItem(SPACE_KEY, docSpace); } catch (e) {}
+    }
+    (proj.customShapes || []).forEach(function (c) {
+      if (!params.customShapes.some(function (x) { return x.id === c.id; })) params.customShapes.push(c);
+    });
+    applySettings(proj.settings);
+    if (proj.image) {
+      loadImageFromURL(proj.image, { name: proj.name || from, source: 'file' }).then(function (ok) {
+        if (!ok) return;
+        status('Projekt geöffnet: ' + from, 'ok');
+      });
+    } else {
+      changed();
+      status('Einstellungen aus ' + from + ' geladen' + (work ? '.' : '. Jetzt ein Bild wählen.'), 'ok');
+    }
+  }
+
+  /* ---------- Letztes Bild im Browser behalten (IndexedDB) ---------- */
+  function idb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('kein IndexedDB')); return; }
+      var req = indexedDB.open('niogrid', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+  function rememberImage(ok) {
+    if (IN_AI || !ok || !work) return;
+    var rec = { name: imageInfo ? imageInfo.name : '', url: workDataURL() };
+    idb().then(function (db) {
+      var tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(rec, 'lastImage');
+      tx.oncomplete = function () { db.close(); };
+    }).catch(function () { /* privater Modus o. ä. */ });
+  }
+  function restoreImage() {
+    return idb().then(function (db) {
+      return new Promise(function (resolve) {
+        var req = db.transaction('kv').objectStore('kv').get('lastImage');
+        req.onsuccess = function () { db.close(); resolve(req.result || null); };
+        req.onerror = function () { db.close(); resolve(null); };
+      });
+    }).then(function (rec) {
+      if (!rec || !rec.url || work) return;
+      return loadImageFromURL(rec.url, { name: rec.name || 'Bild', source: 'file', restored: true }).then(function (ok) {
+        if (ok) status('Letztes Bild wiederhergestellt: ' + (rec.name || 'Bild'));
+      });
+    }).catch(function () { /* nichts gespeichert */ });
+  }
+
+  /* ---------- Eigene Form aus SVG (in Illustrator kopiert oder Datei) ---------- */
+  function addShapeFromSVG(text) {
+    try {
+      var shape = WEB.svgToShape(text, document);
+      var id = 'custom-' + Date.now().toString(36);
+      params.customShapes.push({ id: id, shape: shape });
+      params.shape = id;
+      buildShapeButtons();
+      $('shapeBox').hidden = true;
+      $('shapePaste').value = '';
+      status('Eigene Form übernommen (' + shape.subpaths.length + (shape.subpaths.length === 1 ? ' Pfad' : ' Pfade') + '). Zum Löschen über die Form fahren und × klicken.', 'ok');
+      changed();
+      return true;
+    } catch (e) { status(e.message, 'error'); return false; }
+  }
+
+  function setupWeb() {
+    $('webVersion').textContent = 'Browser-Version ' + VERSION;
+    $('btnPdf').addEventListener('click', savePDF);
+    $('btnCopySvg').addEventListener('click', copySVG);
+    $('btnPng').addEventListener('click', savePNG);
+    $('btnSaveProject').addEventListener('click', saveProject);
+    $('projectInput').addEventListener('change', function () { var f = this.files[0]; this.value = ''; if (f) openProject(f); });
+
+    $('btnShapeFromSvg').addEventListener('click', function () {
+      var box = $('shapeBox');
+      box.hidden = !box.hidden;
+      if (!box.hidden) $('shapePaste').focus();
+    });
+    $('btnShapeCancel').addEventListener('click', function () { $('shapeBox').hidden = true; $('shapePaste').value = ''; });
+    $('shapePaste').addEventListener('paste', function (e) {
+      var t = e.clipboardData && e.clipboardData.getData('text/plain');
+      if (t && /<svg/i.test(t)) { e.preventDefault(); addShapeFromSVG(t); }
+      else setTimeout(function () { if (/<svg/i.test($('shapePaste').value)) addShapeFromSVG($('shapePaste').value); }, 0);
+    });
+    $('shapePaste').addEventListener('change', function () { if (this.value.trim()) addShapeFromSVG(this.value); });
+    $('shapeFile').addEventListener('change', function () {
+      var f = this.files[0]; this.value = '';
+      if (!f) return;
+      var r = new FileReader();
+      r.onload = function () { addShapeFromSVG(String(r.result)); };
+      r.readAsText(f);
+    });
+
+    // Strg+V: Bild (oder in Illustrator kopierte Grafik) als Ausgangsbild
+    document.addEventListener('paste', function (e) {
+      var t = e.target;
+      if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox' && t.type !== 'range'))) return;
+      var cd = e.clipboardData;
+      if (!cd) return;
+      var items = cd.items || [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].kind === 'file' && /^image\//.test(items[i].type)) {
+          var f = items[i].getAsFile();
+          if (f) {
+            e.preventDefault();
+            var named = f.name && f.name !== 'image.png' ? f : new File([f], 'Eingefügtes Bild.' + (f.type.split('/')[1] || 'png'), { type: f.type });
+            loadFile(named);
+            return;
+          }
+        }
+      }
+      var text = cd.getData('text/plain');
+      if (text && /<svg[\s>]/i.test(text)) { e.preventDefault(); loadSvgText(text, 'Eingefügte Grafik.svg'); }
+    });
+
+    // Projekt- und SVG-Dateien auch per Ziehen ins Fenster
+    document.addEventListener('dragover', function (e) { e.preventDefault(); });
+    document.addEventListener('drop', function (e) {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+    });
+
+    window.addEventListener('beforeunload', saveParams);
+    restoreImage();
+  }
+
   /* ---------- Start ---------- */
   function init() {
     if (IN_AI) applyHostSkin(); else document.body.classList.add('browser');
@@ -1196,7 +1577,10 @@
     });
     window.addEventListener('resize', function () { if (work) { render(); } });
 
-    if (!IN_AI) status('Browser-Modus: Ergebnis als SVG speichern und in Illustrator öffnen.');
+    if (!IN_AI) {
+      setupWeb();
+      status('Bild wählen, hierher ziehen oder mit Strg+V einfügen. Ergebnis als PDF (exakte Farben) oder SVG für Illustrator speichern.');
+    }
   }
 
   // für Tests im Browser

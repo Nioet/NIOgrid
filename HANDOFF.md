@@ -1,6 +1,6 @@
 # NIOgrid – Übergabe
 
-Stand: 11.12.2026, Panel-Version `?v=1.6.0` (Cache-Zähler in `index.html`).
+Stand: 14.12.2026, Version `?v=1.7.0` (Cache-Zähler in `index.html`).
 
 ## Worum es geht
 
@@ -17,7 +17,9 @@ Die Bedienung für den Nutzer steht in [ANLEITUNG.md](ANLEITUNG.md). Sie ist akt
 | `index.html` | Panel-Oberfläche. Läuft auch im normalen Browser (dann nur SVG speichern). |
 | `css/style.css` | Illustrator-Look, einklappbare Bereiche, ab 560 px zweispaltig |
 | `js/raster.js` | Rechenkern ohne DOM: Raster, Größen, Farbmodi, SVG, Verschmelzen (`window.NIOgrid`) |
-| `js/main.js` | Panel-Logik: Regler, Farbeditor, Vorschau, Live, Einstellungen pro Raster |
+| `js/main.js` | Panel-Logik: Regler, Farbeditor, Vorschau, Live, Einstellungen pro Raster; Browser-App |
+| `js/web.js` | Nur Browser-App: PDF, Formen aus SVG, ASE |
+| `tools/build-web.js`, `web/NIOgrid.html` | Browser-App als eine Datei |
 | `jsx/host.jsx` | ExtendScript in Illustrator (alle Funktionen heißen `ng…`, Antwort als JSON) |
 | `CSXS/manifest.xml` | Id `ch.niogrid.panel.main`, Standardgröße 320 × 620 |
 | `install.sh` | Kopiert nach `~/Library/Application Support/Adobe/CEP/extensions/NIOgrid`, setzt PlayerDebugMode |
@@ -67,6 +69,19 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
 - Panel: Bereiche einklappbar (auch die Vorschau, dann wird sie nicht gezeichnet), Eingaben verzögert
   (Tippen 0,6 s, Regler bei Stillstand), „Alles zurücksetzen“ mit Bestätigung, Werte immer im erlaubten Bereich.
 - Sprache: Deutsch (Deutschland), ß, Zahlen im Format `de-DE`.
+
+## Browser-App (1.7.0)
+
+Gleicher Code wie das Panel. `main.js` unterscheidet über `IN_AI`; Elemente mit `class="web-only"` sind nur im
+Browser sichtbar (`ai-only` umgekehrt). `js/web.js` (`window.NIOgridWeb`) enthält PDF-Export (DeviceCMYK,
+Separation für Volltonfarben, FlateDecode per `CompressionStream`), `svgToShape` (Pfade, Rechtecke, Kreise usw.
+mit Transformationen → NIOgrid-Form), `parseASE`, `colorsFromSVG`. Projektdatei `.niogrid` = JSON mit
+`settings`, `customShapes`, `docSpace`, `image` (data-URL). SVG-Export im Browser trägt die Einstellungen in
+`<metadata id="niogrid-settings">`. Letztes Bild in IndexedDB (`niogrid`/`kv`/`lastImage`).
+`node tools/build-web.js` baut `web/NIOgrid.html` (alles eingebettet, läuft per Doppelklick über file://).
+Getestet mit Playwright/Chrome: alle Muster, PDF (mit pdftoppm gerendert), SVG, PNG, eigene Form, Volltonfarbe,
+Projekt speichern/öffnen, Wiederherstellen nach Neuladen. **Noch nicht geprüft**: PDF-Import und Strg+V in Illustrator
+selbst, Browser unter Windows.
 
 ## Wünsche und Entscheidungen des Nutzers
 
