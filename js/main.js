@@ -5,7 +5,7 @@
   var NG = window.NIOgrid;
   var WEB = window.NIOgridWeb;
   var IN_AI = !!(window.__adobe_cep__);
-  var VERSION = '1.7.0';
+  var VERSION = '1.8.0';
   var SPACE_KEY = 'niogrid.space';
   var STORE_KEY = 'niogrid.v1';
   var UI_KEY = 'niogrid.ui';
@@ -563,7 +563,8 @@
     select(pc, 'pattern', 'Muster', [
       ['dots', 'Punktraster'],
       ['organic', 'Organisch (Labyrinth)'],
-      ['lines', 'Linienraster']
+      ['lines', 'Linienraster'],
+      ['stripes', 'Streifen']
     ]);
     slider(pc, 'orgScale', 'Strukturen', 4, 120, 1, { id: 'rowOrgScale' });
     slider(pc, 'orgDensity', 'Dichte', -100, 100, 1, { id: 'rowOrgDensity' });
@@ -577,6 +578,21 @@
     slider(pc, 'strokeWidth', 'Linienstärke pt', 0.1, 20, 0.1, { id: 'rowStroke', numMax: 200 });
     slider(pc, 'lineCount', 'Linien', 4, 300, 1, { id: 'rowLineCount', numMax: 600 });
     slider(pc, 'lineAngle', 'Winkel °', 0, 180, 1, { id: 'rowLineAngle' });
+    slider(pc, 'stripeCount', 'Streifen', 2, 200, 1, { id: 'rowStCount', numMax: 400 });
+    slider(pc, 'stripeAngle', 'Winkel °', 0, 180, 1, { id: 'rowStAngle' });
+    slider(pc, 'stripeIrregular', 'Unregelmäßig %', 0, 100, 1, { id: 'rowStIrr' });
+    slider(pc, 'stripeSkew', 'Breitenverlauf', -100, 100, 1, { id: 'rowStSkew' });
+    slider(pc, 'stripeWave', 'Schwung %', 0, 100, 1, { id: 'rowStWave' });
+    slider(pc, 'stripeWaveLen', 'Bögen', 0.2, 6, 0.1, { id: 'rowStWaveLen' });
+    slider(pc, 'stripeGap', 'Lücke %', 0, 90, 1, { id: 'rowStGap' });
+    slider(pc, 'stripeShade', 'Schattenkante %', 0, 90, 1, { id: 'rowStShade' });
+    select(pc, 'stripeColors', 'Farben', [
+      ['blend', 'Verlauf durch die Palette'],
+      ['cycle', 'Palette der Reihe nach'],
+      ['random', 'Palette zufällig'],
+      ['image', 'Aus dem Bild']
+    ], { id: 'rowStColors' });
+    slider(pc, 'stripeSeed', 'Variante', 1, 999, 1, { id: 'rowStSeed' });
 
     select($('gridControls'), 'gridType', 'Raster', [
       ['square', '90° – quadratisch'],
@@ -774,24 +790,27 @@
   function show(id, on) { $(id).style.display = on ? '' : 'none'; }
 
   function updateVisibility() {
-    var pat = params.pattern || 'dots', dots = pat === 'dots', org = pat === 'organic', lin = pat === 'lines';
+    var pat = params.pattern || 'dots', dots = pat === 'dots', org = pat === 'organic', lin = pat === 'lines', str = pat === 'stripes';
     ['rowOrgScale', 'rowOrgDensity', 'rowOrgInfl', 'rowOrgSeed', 'rowOrgStyle'].forEach(function (id) { show(id, org); });
     show('rowStroke', org && (params.orgStyle === 'outline' || params.orgStyle === 'lines'));
     show('rowLineCount', lin); show('rowLineAngle', lin);
+    ['rowStCount', 'rowStAngle', 'rowStIrr', 'rowStSkew', 'rowStWave', 'rowStWaveLen', 'rowStGap', 'rowStShade', 'rowStColors', 'rowStSeed']
+      .forEach(function (id) { show(id, str); });
     show('secForm', dots); show('secGrid', dots);
-    var cm = dots ? params.colorMode : 'single'; // organisch und Linien: eine Farbe
+    // organisch und Linien: eine Farbe; Streifen: Palette (oder Bildfarben)
+    var cm = dots ? params.colorMode : str ? (params.stripeColors === 'image' ? 'image' : 'random') : 'single';
     var usesPalette = cm === 'nearest' || cm === 'tone' || cm === 'random' || cm === 'layers';
     $('paletteBox').style.display = usesPalette ? '' : 'none';
     $('singleColorRow').style.display = cm === 'single' ? '' : 'none';
     $('rowWhite').style.display = cm === 'nearest' ? '' : 'none';
-    $('rowSeed').style.display = cm === 'random' ? '' : 'none';
+    $('rowSeed').style.display = cm === 'random' && dots ? '' : 'none';
     ['rowShiftX', 'rowShiftY', 'rowSep'].forEach(function (id) { $(id).style.display = cm === 'layers' ? '' : 'none'; });
     $('rowSizeMode').style.display = cm === 'layers' ? 'none' : '';
     if (editing && ((editing.kind === 'palette' && !usesPalette) || (editing.kind === 'single' && cm !== 'single'))) closeEditor();
     var eq = params.sizeMode === 'equal' && cm !== 'layers';
     ['rowMin', 'rowSteps', 'rowThr'].forEach(function (id) { $(id).style.display = eq ? 'none' : ''; });
     show('rowColorMode', dots);
-    if (org) { show('rowMin', false); show('rowMax', false); } else show('rowMax', true);
+    if (org) { show('rowMin', false); show('rowMax', false); } else show('rowMax', !str); // Streifen: volle Breite bei vollem Ton
     // Verschmelzen braucht wenige Farben; bei Originalfarben gibt es zu viele
     var many = cm === 'image' || !dots;
     $('rowGroup').style.display = many ? 'none' : '';
@@ -913,6 +932,7 @@
       fmt(Math.round(grid.W / 72 * 25.4)) + ' × ' + fmt(Math.round(grid.H / 72 * 25.4)) + ' mm)';
     if (grid.kind === 'paths') {
       $('info').textContent = (p.pattern === 'lines' ? fmt(grid.rows) + ' Linien · ' + fmt(grid.shapes) + ' Abschnitte'
+        : p.pattern === 'stripes' ? fmt(grid.shapes) + ' Streifenstücke · ' + fmt(grid.colors.length) + ' Farben'
         : fmt(grid.shapes) + (grid.center ? ' Linien' : grid.stroke > 0 ? ' Konturen' : ' Formen')) + size + ' · ' + ms + ' ms';
       return;
     }
@@ -1050,7 +1070,8 @@
       bg: p.background ? colorForAI(p.bgColor) : null,
       grouped: NG.isGrouped(grid, p),
       unite: grid.kind !== 'paths' && !!p.merge && !NG.useField(grid, p) && NG.isGrouped(grid, p),
-      stroke: grid.kind === 'paths' && grid.stroke > 0 ? grid.stroke : 0
+      stroke: grid.kind === 'paths' && grid.stroke > 0 ? grid.stroke : 0,
+      flat: !!grid.flat
     };
     return evalJSX('ngPlace(' + JSON.stringify(o) + ')').then(function (res) {
       if (!res.ok) throw new Error(res.error);

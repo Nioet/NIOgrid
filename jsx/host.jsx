@@ -557,7 +557,8 @@ function ngStrokeAll(item, col, w) {
 /*
  * Raster als SVG importieren, an die Zielposition setzen und exakt umfärben.
  * o = { svg, W, H, target, live, colors:[{name,rgb,cmyk,spot,tint}], bg:{...}|null,
- *       grouped: bool, unite: bool, stroke: Linienstärke in SVG-Einheiten oder 0 }
+ *       grouped: bool, unite: bool, stroke: Linienstärke in SVG-Einheiten oder 0,
+ *       flat: Streifen – Pfade in Zeichenreihenfolge, jede Farbe exakt setzen }
  * Gruppen im SVG heißen „ng-c<Index>“, Pfade ohne Gruppen „ng<Index>_…“.
  */
 function ngPlace(o) {
@@ -617,7 +618,7 @@ function ngPlace(o) {
         } else {
             var made = [], need = false;
             for (i = 0; i < cols.length; i++) {
-                made.push(cols.length <= 24 || cols[i].cmyk || cols[i].spot ? ngMakeColor(doc, cols[i]) : null);
+                made.push(cols.length <= 24 || o.flat || cols[i].cmyk || cols[i].spot ? ngMakeColor(doc, cols[i]) : null);
                 if (made[i]) need = true;
             }
             if (need) {

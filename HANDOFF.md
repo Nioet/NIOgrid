@@ -1,6 +1,6 @@
 # NIOgrid – Übergabe
 
-Stand: 14.12.2026, Version `?v=1.7.0` (Cache-Zähler in `index.html`).
+Stand: 17.12.2026, Version `?v=1.8.0` (Cache-Zähler in `index.html`).
 
 ## Worum es geht
 
@@ -36,7 +36,7 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
 
 ## Funktionen (Stand)
 
-- **Muster** (`pattern`): `dots` (Punktraster), `organic`, `lines`. `NG.buildPattern` verteilt darauf.
+- **Muster** (`pattern`): `dots` (Punktraster), `organic`, `lines`, `stripes`. `NG.buildPattern` verteilt darauf.
   Organisch und Linien liefern `grid.kind = 'paths'` mit fertigen Pfaden (`grid.paths`, eine Gruppe `ng-c0`, eine Farbe = `singleColor`).
   - Organisch: Turing-Feld (Aktivator/Inhibitor mit Box-Blur r=2/5, 200 Schritte, `tanh`), zwischengespeichert pro Größe/Variante.
     Der Bildton verschiebt die Schwelle (`orgInfluence`), Konturen per Marching Squares, Douglas-Peucker, Catmull-Rom.
@@ -46,6 +46,15 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
     In Illustrator am 13.12. geprüft (Testdokument): alle Linien Kontur, runde Enden, Stärke skaliert.
   - Linien: parallele Linien im Winkel `lineAngle`, Breite aus Ton mit Min./Max./Schwelle/Stufen, spitze Enden an Unterbrechungen.
   - Getestet in Node und im Browser (Playwright), **noch nicht in Illustrator**.
+  - **Streifen** (`stripes`, 1.8.0, `buildStripes`): Grenzen zwischen den Streifen = Grundposition + gemeinsame
+    Wellen (3 Sinus über Länge u und Breite s, Stärke `stripeWave`, Bögen `stripeWaveLen`) + eigene kleine Welle je Grenze.
+    Breiten zufällig (`stripeIrregular`) mit Verlauf (`stripeSkew`); außen Zusatzstreifen, damit der Rand gefüllt bleibt.
+    Bildton → Breitenfaktor `Min. % .. 100 %` (kein Max.), unter Schwelle spitzes Ende. Polygone am Rechteck
+    abgeschnitten (Sutherland-Hodgman). Ohne Lücke überlappen Streifen um ~1 % (keine Blitzer).
+    Farben: `stripeColors` blend/cycle/random/image; Verlauf mischt RGB und CMYK (Volltonfarben nicht mischbar).
+    `stripeShade`: zusätzlicher Pfad mit dunklerer Farbe (RGB × 0,72, CMYK K + 28).
+    `grid.flat = true`: SVG ohne Farbgruppen, Pfade `ng<Farbe>_<Nr>` in Zeichenreihenfolge; `ngPlace` setzt mit
+    `o.flat` jede Farbe exakt per `fillColor`. Getestet in Node, Browser und PDF, **noch nicht in Illustrator**.
 - Formen: Kreis, Quadrat, Raute, Schweizerkreuz, eigene Formen aus der Auswahl (löschbar).
 - Raster 90° oder 120° (Dreiecksgitter). Größe nach Farbintensität, Dunkelheit, Helligkeit oder gleich. Stufen 0–100.
 - Farbmodi: nächste Palettenfarbe, nach Helligkeit, zufällig, **Ebenen übereinander**, Originalfarben, eine Farbe.
