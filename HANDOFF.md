@@ -1,6 +1,6 @@
 # NIOgrid – Übergabe
 
-Stand: 17.12.2026, Version `?v=1.8.0` (Cache-Zähler in `index.html`).
+Stand: 17.12.2026, Version `?v=1.8.1` (Cache-Zähler in `index.html`).
 
 ## Worum es geht
 
@@ -53,6 +53,8 @@ Bei jeder Änderung an JS/CSS den Zähler `?v=` in `index.html` erhöhen, sonst 
     abgeschnitten (Sutherland-Hodgman). Ohne Lücke überlappen Streifen um ~1 % (keine Blitzer).
     Farben: `stripeColors` blend/cycle/random/image; Verlauf mischt RGB und CMYK (Volltonfarben nicht mischbar).
     `stripeShade`: zusätzlicher Pfad mit dunklerer Farbe (RGB × 0,72, CMYK K + 28).
+    `stripeClip` (1.8.1): false = kein Beschnitt, Streifen enden je zufällig 0,3–1,3 Abstände hinter dem Rahmen; Randstreifen,
+    die weniger als 60 % der Rahmenlänge im Rahmen liegen, fallen weg. `ngPlace` richtet deshalb nach `ng-rahmen` aus, nicht nach der Gruppe.
     `grid.flat = true`: SVG ohne Farbgruppen, Pfade `ng<Farbe>_<Nr>` in Zeichenreihenfolge; `ngPlace` setzt mit
     `o.flat` jede Farbe exakt per `fillColor`. Getestet in Node, Browser und PDF, **noch nicht in Illustrator**.
 - Formen: Kreis, Quadrat, Raute, Schweizerkreuz, eigene Formen aus der Auswahl (löschbar).

@@ -50,6 +50,8 @@ früheren Namen „Herzraster“ entfernt es dabei automatisch.
      *Variante* würfelt Breiten und Schwung neu.
      Das Bild bestimmt die Form: Wo es unter der *Schwelle* liegt, enden die Streifen spitz; dazwischen werden sie
      schmaler bis *Min. %* der Breite. Mit *Größe nach: Alle gleich groß* füllen die Streifen die ganze Fläche.
+     *Am Rahmen beschneiden*: an = Streifen enden genau am Rahmen; aus = sie laufen über den Rahmen hinaus,
+     jeder Streifen unterschiedlich weit (die Vorschau zeigt nur den Rahmen, in Illustrator ist alles da).
      In Illustrator ist jeder Streifen ein eigener Pfad, in der Reihenfolge von links nach rechts.
    - Organisch und Linien verwenden eine Farbe (*Farbe* im Abschnitt Farbe) und die Einstellungen
      *Größe nach*, *Schwelle* und *Stufen* aus dem Abschnitt Größe. Form und Raster sind dabei ausgeblendet.

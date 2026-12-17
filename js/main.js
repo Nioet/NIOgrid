@@ -5,7 +5,7 @@
   var NG = window.NIOgrid;
   var WEB = window.NIOgridWeb;
   var IN_AI = !!(window.__adobe_cep__);
-  var VERSION = '1.8.0';
+  var VERSION = '1.8.1';
   var SPACE_KEY = 'niogrid.space';
   var STORE_KEY = 'niogrid.v1';
   var UI_KEY = 'niogrid.ui';
@@ -593,6 +593,7 @@
       ['image', 'Aus dem Bild']
     ], { id: 'rowStColors' });
     slider(pc, 'stripeSeed', 'Variante', 1, 999, 1, { id: 'rowStSeed' });
+    checkbox(pc, 'stripeClip', 'Am Rahmen beschneiden', { id: 'rowStClip', title: 'Aus: Die Streifen laufen über den Rahmen hinaus, mit unterschiedlich langen Enden' });
 
     select($('gridControls'), 'gridType', 'Raster', [
       ['square', '90° – quadratisch'],
@@ -794,7 +795,7 @@
     ['rowOrgScale', 'rowOrgDensity', 'rowOrgInfl', 'rowOrgSeed', 'rowOrgStyle'].forEach(function (id) { show(id, org); });
     show('rowStroke', org && (params.orgStyle === 'outline' || params.orgStyle === 'lines'));
     show('rowLineCount', lin); show('rowLineAngle', lin);
-    ['rowStCount', 'rowStAngle', 'rowStIrr', 'rowStSkew', 'rowStWave', 'rowStWaveLen', 'rowStGap', 'rowStShade', 'rowStColors', 'rowStSeed']
+    ['rowStCount', 'rowStAngle', 'rowStIrr', 'rowStSkew', 'rowStWave', 'rowStWaveLen', 'rowStGap', 'rowStShade', 'rowStColors', 'rowStSeed', 'rowStClip']
       .forEach(function (id) { show(id, str); });
     show('secForm', dots); show('secGrid', dots);
     // organisch und Linien: eine Farbe; Streifen: Palette (oder Bildfarben)

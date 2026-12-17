@@ -593,11 +593,19 @@ function ngPlace(o) {
         // Position und Größe (der unsichtbare Rahmen gibt die volle Fläche vor)
         var tgt = o.target || ngArtboardFit(doc, o.W, o.H);
         var ratio = g.height / g.width, scale = tgt.width / o.W;
-        g.width = tgt.width;
-        g.height = tgt.width * ratio;
-        g.position = [tgt.left, tgt.top];
         var frame = ngFindChild(g, 'ng-rahmen');
-        if (frame) frame.remove();
+        if (frame) { // nach dem Rahmen ausrichten: Inhalt darf über den Rahmen hinausragen (Streifen ohne Beschnitt)
+            var fb = frame.geometricBounds, k = tgt.width / (fb[2] - fb[0]);
+            var gw = g.width * k, gh = g.height * k;
+            g.width = gw; g.height = gh;
+            fb = frame.geometricBounds;
+            g.position = [g.position[0] + (tgt.left - fb[0]), g.position[1] + (tgt.top - fb[1])];
+            frame.remove();
+        } else {
+            g.width = tgt.width;
+            g.height = tgt.width * ratio;
+            g.position = [tgt.left, tgt.top];
+        }
 
         // Exakte Farben (CMYK / Volltonfarben) setzen und Gruppen benennen
         var cols = o.colors, i;
