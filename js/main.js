@@ -5,7 +5,7 @@
   var NG = window.NIOgrid;
   var WEB = window.NIOgridWeb;
   var IN_AI = !!(window.__adobe_cep__);
-  var VERSION = '1.8.1';
+  var VERSION = '1.8.2';
   var SPACE_KEY = 'niogrid.space';
   var STORE_KEY = 'niogrid.v1';
   var UI_KEY = 'niogrid.ui';
@@ -594,6 +594,7 @@
     ], { id: 'rowStColors' });
     slider(pc, 'stripeSeed', 'Variante', 1, 999, 1, { id: 'rowStSeed' });
     checkbox(pc, 'stripeClip', 'Am Rahmen beschneiden', { id: 'rowStClip', title: 'Aus: Die Streifen laufen über den Rahmen hinaus, mit unterschiedlich langen Enden' });
+    slider(pc, 'stripeOverhang', 'Überstand %', 0, 50, 1, { id: 'rowStOver' });
 
     select($('gridControls'), 'gridType', 'Raster', [
       ['square', '90° – quadratisch'],
@@ -797,6 +798,7 @@
     show('rowLineCount', lin); show('rowLineAngle', lin);
     ['rowStCount', 'rowStAngle', 'rowStIrr', 'rowStSkew', 'rowStWave', 'rowStWaveLen', 'rowStGap', 'rowStShade', 'rowStColors', 'rowStSeed', 'rowStClip']
       .forEach(function (id) { show(id, str); });
+    show('rowStOver', str && params.stripeClip === false);
     show('secForm', dots); show('secGrid', dots);
     // organisch und Linien: eine Farbe; Streifen: Palette (oder Bildfarben)
     var cm = dots ? params.colorMode : str ? (params.stripeColors === 'image' ? 'image' : 'random') : 'single';
@@ -960,18 +962,29 @@
       maxH = Math.max(200, window.innerWidth >= 900 ? wrap.clientHeight - 16 : window.innerHeight * 0.55);
       maxW = Math.max(100, maxW - 16);
     }
-    var sc = Math.min(maxW / grid.W, maxH / grid.H);
-    var cw = grid.W * sc, ch = grid.H * sc;
+    var o = grid.over || 0; // Überstand: in der Vorschau sichtbar, der Rahmen gestrichelt
+    var sc = Math.min(maxW / (grid.W + 2 * o), maxH / (grid.H + 2 * o));
+    var cw = (grid.W + 2 * o) * sc, ch = (grid.H + 2 * o) * sc;
     var dpr = window.devicePixelRatio || 1;
     cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
     cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(ch) + 'px';
 
-    paint(cv.getContext('2d'), grid, p, sc * dpr, cv.width, cv.height);
+    var ctx = cv.getContext('2d');
+    paint(ctx, grid, p, sc * dpr, cv.width, cv.height, o * sc * dpr);
+    if (o > 0) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.lineWidth = Math.max(1, dpr); ctx.setLineDash([4 * dpr, 3 * dpr]);
+      var r = [o * sc * dpr, o * sc * dpr, grid.W * sc * dpr, grid.H * sc * dpr];
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.strokeRect(r[0], r[1], r[2], r[3]);
+      ctx.lineDashOffset = 3.5 * dpr; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeRect(r[0], r[1], r[2], r[3]);
+      ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
     showInfo(grid, p, t0);
   }
 
-  // Raster auf eine Zeichenfläche malen; k = Pixel pro pt
-  function paint(ctx, grid, p, k, w, h) {
+  // Raster auf eine Zeichenfläche malen; k = Pixel pro pt, off = Versatz in Pixeln (Überstand)
+  function paint(ctx, grid, p, k, w, h, off) {
+    off = off || 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (p.background) { // ohne Hintergrund: transparent (Schachbrett), wie später in Illustrator
@@ -979,8 +992,8 @@
       ctx.fillRect(0, 0, w, h);
     }
 
-    if (grid.kind === 'paths') { // organisch / Linien: fertige Pfade
-      ctx.setTransform(k, 0, 0, k, 0, 0);
+    if (grid.kind === 'paths') { // organisch / Linien / Streifen: fertige Pfade
+      ctx.setTransform(k, 0, 0, k, off, off);
       grid.paths.forEach(function (pa) {
         var path = new Path2D(pa.d), col = grid.colors[pa.ci].hex;
         if (grid.stroke > 0) {

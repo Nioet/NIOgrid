@@ -51,7 +51,9 @@ früheren Namen „Herzraster“ entfernt es dabei automatisch.
      Das Bild bestimmt die Form: Wo es unter der *Schwelle* liegt, enden die Streifen spitz; dazwischen werden sie
      schmaler bis *Min. %* der Breite. Mit *Größe nach: Alle gleich groß* füllen die Streifen die ganze Fläche.
      *Am Rahmen beschneiden*: an = Streifen enden genau am Rahmen; aus = sie laufen über den Rahmen hinaus,
-     jeder Streifen unterschiedlich weit (die Vorschau zeigt nur den Rahmen, in Illustrator ist alles da).
+     jeder Streifen unterschiedlich weit, höchstens um den *Überstand %* (Anteil der kürzeren Seite). Die Vorschau zeigt
+     den Überstand mit, der Rahmen ist gestrichelt eingezeichnet. In Illustrator sitzt der Rahmen auf der Zeichenfläche,
+     der Überstand ragt darüber hinaus. Das SVG wird ringsum größer, das PNG zeigt nur den Rahmen, das PDF bekommt ihn als Beschnittzugabe.
      In Illustrator ist jeder Streifen ein eigener Pfad, in der Reihenfolge von links nach rechts.
    - Organisch und Linien verwenden eine Farbe (*Farbe* im Abschnitt Farbe) und die Einstellungen
      *Größe nach*, *Schwelle* und *Stufen* aus dem Abschnitt Größe. Form und Raster sind dabei ausgeblendet.

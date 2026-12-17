@@ -327,9 +327,10 @@
   function pdfContent(grid, shape, p, NG) {
     var ct = colorTable(), out = [];
     var W = grid.W, H = grid.H;
+    var o = grid.over || 0; // Überstand: Seite ringsum größer (Beschnittzugabe), TrimBox = Rahmen
     out.push('1 0 0 -1 0 ' + f(H) + ' cm'); // y nach unten wie im SVG
     if (p.background) {
-      out.push(ct.op(NG.normColor(p.bgColor)) + '\n0 0 ' + f(W) + ' ' + f(H) + ' re f');
+      out.push(ct.op(NG.normColor(p.bgColor)) + '\n' + f(-o) + ' ' + f(-o) + ' ' + f(W + 2 * o) + ' ' + f(H + 2 * o) + ' re f');
     }
     var rule = shape.subpaths.length > 1 ? 'f*' : 'f';
     if (grid.kind === 'paths') {
@@ -421,10 +422,11 @@
         return '/CS' + i + ' [/Separation ' + pdfName(s.name) + ' /' + s.alt.space +
           ' << /FunctionType 2 /Domain [0 1] /C0 ' + s.alt.zero + ' /C1 ' + s.alt.one + ' /N 1 >>]';
       }).join(' ');
-      var W = f(grid.W), H = f(grid.H);
+      var W = f(grid.W), H = f(grid.H), o = grid.over || 0;
+      var media = o > 0 ? f(-o) + ' ' + f(-o) + ' ' + f(grid.W + o) + ' ' + f(grid.H + o) : '0 0 ' + W + ' ' + H;
       obj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
       obj(2, ['<< /Type /Pages /Kids [3 0 R] /Count 1 >>']);
-      obj(3, ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /TrimBox [0 0 ' + W + ' ' + H + ']' +
+      obj(3, ['<< /Type /Page /Parent 2 0 R /MediaBox [' + media + '] /TrimBox [0 0 ' + W + ' ' + H + ']' +
         ' /Resources << ' + (cs ? '/ColorSpace << ' + cs + ' >> ' : '') + '>> /Contents 4 0 R >>']);
       var data = z || raw;
       obj(4, ['<< /Length ' + data.length + (z ? ' /Filter /FlateDecode' : '') + ' >>\nstream\n', data, '\nendstream']);

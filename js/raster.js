@@ -77,6 +77,7 @@
     stripeColors: 'blend', // blend = Verlauf durch die Palette, cycle = der Reihe nach, random = zufällig, image = aus dem Bild
     stripeSeed: 1,         // Streifen: Variante
     stripeClip: true,      // Streifen: am Rahmen beschneiden (sonst laufen sie über den Rand hinaus)
+    stripeOverhang: 5,     // Streifen ohne Beschnitt: höchstens so weit hinaus, % der kürzeren Seite
     shape: 'circle',
     cols: 48,
     gridType: 'square',    // square = 90°-Raster, hex = 120°-Raster (Dreiecksgitter)
@@ -526,15 +527,17 @@
   function toSVG(grid, shape, p) {
     p = Object.assign({}, DEFAULTS, p || {});
     var W = grid.W.toFixed(2), H = grid.H.toFixed(2);
+    var o = grid.over || 0, O = (-o).toFixed(2), OW = (grid.W + 2 * o).toFixed(2), OH = (grid.H + 2 * o).toFixed(2);
     var out = [];
     out.push('<?xml version="1.0" encoding="UTF-8"?>');
-    out.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'pt" height="' + H + 'pt" viewBox="0 0 ' + W + ' ' + H + '">');
+    // mit Überstand (Streifen ohne Beschnitt): Zeichenfläche ringsum größer, der Rahmen bleibt bei 0 0 W H
+    out.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + OW + 'pt" height="' + OH + 'pt" viewBox="' + O + ' ' + O + ' ' + OW + ' ' + OH + '">');
     out.push('<g id="NIOgrid">');
     if (p.frame) { // unsichtbarer Rahmen, damit Illustrator beim Import die volle Fläche kennt
       out.push('<rect id="ng-rahmen" x="0" y="0" width="' + W + '" height="' + H + '" fill="none" stroke="none"/>');
     }
     if (p.background) {
-      out.push('<rect id="Hintergrund" x="0" y="0" width="' + W + '" height="' + H + '" fill="' + normColor(p.bgColor).hex + '"/>');
+      out.push('<rect id="Hintergrund" x="' + O + '" y="' + O + '" width="' + OW + '" height="' + OH + '" fill="' + normColor(p.bgColor).hex + '"/>');
     }
     var rule = shape.subpaths.length > 1 ? ' fill-rule="evenodd"' : '';
     if (grid.kind === 'paths' && grid.flat) { // Streifen: Pfade in Zeichenreihenfolge, Farbe im Namen ng<Farbe>_<Nr>
@@ -1047,7 +1050,7 @@
     return { name: (c.name || c.hex) + ' dunkel', hex: hex, cmyk: cmyk };
   }
   // Polygon an einem Rechteck abschneiden (Sutherland-Hodgman)
-  function clipRect(pts, W, H) {
+  function clipRect(pts, x0, y0, x1, y1) {
     function clip(list, inside, cut) {
       var out = [];
       for (var i = 0; i < list.length; i++) {
@@ -1059,10 +1062,10 @@
     }
     function cx(x0) { return function (a, b) { var t = (x0 - a[0]) / (b[0] - a[0]); return [x0, a[1] + (b[1] - a[1]) * t]; }; }
     function cy(y0) { return function (a, b) { var t = (y0 - a[1]) / (b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, y0]; }; }
-    pts = clip(pts, function (q) { return q[0] >= 0; }, cx(0));
-    if (pts.length) pts = clip(pts, function (q) { return q[0] <= W; }, cx(W));
-    if (pts.length) pts = clip(pts, function (q) { return q[1] >= 0; }, cy(0));
-    if (pts.length) pts = clip(pts, function (q) { return q[1] <= H; }, cy(H));
+    pts = clip(pts, function (q) { return q[0] >= x0; }, cx(x0));
+    if (pts.length) pts = clip(pts, function (q) { return q[0] <= x1; }, cx(x1));
+    if (pts.length) pts = clip(pts, function (q) { return q[1] >= y0; }, cy(y0));
+    if (pts.length) pts = clip(pts, function (q) { return q[1] <= y1; }, cy(y1));
     return pts;
   }
   function polyArea(pts) {
@@ -1077,6 +1080,9 @@
     var ang = (p.stripeAngle === undefined ? 90 : +p.stripeAngle) * Math.PI / 180;
     var dir = [Math.cos(ang), -Math.sin(ang)], nrm = [Math.sin(ang), Math.cos(ang)];
     var cx = W / 2, cy = H / 2;
+    // ohne Beschnitt: Streifen laufen höchstens um den Überstand (pt) über den Rahmen hinaus
+    var clipOn = p.stripeClip !== false;
+    var over = clipOn ? 0 : Math.max(0, Math.min(50, +p.stripeOverhang || 0)) / 100 * Math.min(W, H);
     var halfA = (Math.abs(nrm[0]) * W + Math.abs(nrm[1]) * H) / 2;   // quer
     var halfL = (Math.abs(dir[0]) * W + Math.abs(dir[1]) * H) / 2;   // längs
     var span = 2 * halfA, sp = span / n;
@@ -1099,7 +1105,7 @@
     for (k = 0; k < n; k++) { vis.push(width((k + 0.5) / n)); visSum += vis[k]; }
     var unit = span / visSum;
     // Zusätzliche Streifen außen, damit der Rand trotz Schwung gefüllt bleibt
-    var need = A * 1.4 + 2 * sp, left = [], right = [], acc;
+    var need = A * 1.4 + 2 * sp + 1.5 * over, left = [], right = [], acc;
     for (acc = 0; acc < need;) { left.push(width(0)); acc += left[left.length - 1] * unit; }
     for (acc = 0; acc < need;) { right.push(width(1)); acc += right[right.length - 1] * unit; }
     var extra = left.length, ws = left.reverse().concat(vis, right), N = ws.length;
@@ -1115,7 +1121,7 @@
       { fu: freq * (0.45 + rand() * 0.2), fs: (rand() * 2 - 1) * 0.4, ph: rand() * TAU, a: 0.35 }
     ];
     var own = bnd.map(function () { return { ph: rand() * TAU, f: freq * (1 + rand()), a: (rand() * 2 - 1) * irr * 0.12 }; });
-    var margin = p.stripeClip === false ? 1.5 * sp : sp, len = 2 * (halfL + margin);
+    var margin = sp + 1.5 * over, len = 2 * (halfL + margin);
     var m = Math.max(24, Math.min(2000, Math.max(Math.ceil(len / Math.min(sp * 0.5, len / 500)), Math.ceil(freq * 2.2 * 60))));
     var NB = bnd.length, X = new Float32Array(NB * (m + 1));
     for (j = 0; j < NB; j++) {
@@ -1185,13 +1191,11 @@
       return mixColor(pal[i0], pal[i0 + 1], f - i0);
     }
 
-    var clipOn = p.stripeClip !== false;
     var paths = [], tol = Math.max(W, H) / 6000; // fein genug, dass die Kanten glatt wirken
     var bleed = gap > 0 ? 0 : Math.max(0.1, sp * 0.012); // ohne Lücke leicht überlappen: keine Blitzer zwischen den Flächen
     function emit(top, bot, ci) {
-      var poly = top.concat(bot.reverse());
-      if (clipOn) poly = clipRect(poly, W, H);
-      else if (!poly.some(function (q) { return q[0] >= 0 && q[0] <= W && q[1] >= 0 && q[1] <= H; })) return; // ganz außerhalb
+      var poly = clipRect(top.concat(bot.reverse()), -over, -over, W + over, H + over);
+      if (!clipOn && !poly.some(function (q) { return q[0] >= 0 && q[0] <= W && q[1] >= 0 && q[1] <= H; })) return; // ganz außerhalb
       if (poly.length < 3 || polyArea(poly) < tol * tol) return;
       poly = simplifyClosed(poly, tol);
       if (poly.length < 3) return;
@@ -1203,7 +1207,7 @@
     for (k = 0; k < N; k++) {
       // Abtastung längs: Mitte, halbe Breite, Bildfaktor
       var C = [], HW = [], FF = [], T = [], centers = [];
-      var ov0 = clipOn ? 0 : (0.3 + rand()) * sp, ov1 = clipOn ? 0 : (0.3 + rand()) * sp; // ohne Beschnitt: Enden versetzt
+      var ov0 = clipOn ? 0 : (0.25 + 0.75 * rand()) * over, ov1 = clipOn ? 0 : (0.25 + 0.75 * rand()) * over; // ohne Beschnitt: Enden versetzt, bis zum Überstand
       for (q = 0; q <= m; q++) {
         var L = X[k * (m + 1) + q], R = X[(k + 1) * (m + 1) + q];
         var t = -halfL - margin + len * q / m, c = (L + R) / 2;
@@ -1264,7 +1268,7 @@
       flush();
     }
     return {
-      kind: 'paths', flat: true, W: W, H: H, cols: n, rows: n, cell: 0, cells: [], paths: paths, stroke: 0, shapes: shapes,
+      kind: 'paths', flat: true, W: W, H: H, over: over, cols: n, rows: n, cell: 0, cells: [], paths: paths, stroke: 0, shapes: shapes,
       colors: colors
     };
   }
